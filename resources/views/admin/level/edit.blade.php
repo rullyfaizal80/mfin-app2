@@ -15,19 +15,36 @@
 
     <div class="card">
         <div class="card-body">
+            @if ($errors->any())
+                <div class="alert alert-danger mb-4" role="alert">
+                    <h5 class="alert-heading">Terjadi Kesalahan!</h5>
+                    <ul class="mb-0">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
             <form action="{{ route('admin.level.update', $level->id) }}" method="POST">
                 @csrf
-                @method('PUT') {{-- <-- Penting untuk memberitahu Laravel ini adalah metode UPDATE --}}
+                @method('PUT')
 
                 <div class="mb-3">
                     <label for="title" class="form-label">Level Title *</label>
-                    <input type="text" class="form-control" id="title" name="title" value="{{ old('title', $level->title) }}" required>
+                    <input type="text" class="form-control @error('title') is-invalid @enderror" id="title" name="title" value="{{ old('title', $level->title) }}" required>
+                    @error('title')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
                 </div>
 
                 <div class="mb-3">
                     <label for="grade" class="form-label">Grade *</label>
-                    <input type="number" class="form-control" id="grade" name="grade" value="{{ old('grade', $level->grade) }}" required>
+                    <input type="number" class="form-control @error('grade') is-invalid @enderror" id="grade" name="grade" value="{{ old('grade', $level->grade) }}" required>
                     <small class="text-muted">Grade determines the display order (e.g., 1, 2, 3).</small>
+                    @error('grade')
+                        <div class="invalid-feedback">{{ $message }}</div>
+                    @enderror
                 </div>
 
                 <div class="text-end mt-3">
@@ -35,6 +52,10 @@
                         <i class="bi bi-check-circle me-1"></i>
                         Update Level
                     </button>
+                    <a href="{{ route('admin.level.index') }}" class="btn btn-secondary">
+                        <i class="bi bi-x-circle me-1"></i>
+                        Cancel
+                    </a>
                 </div>
             </form>
         </div>
