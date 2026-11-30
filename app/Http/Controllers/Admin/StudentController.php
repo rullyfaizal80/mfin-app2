@@ -11,17 +11,17 @@ use Illuminate\Validation\Rule;
 class StudentController extends Controller
 {
     /**
-     * Menampilkan halaman daftar siswa.
+     * Menampilkan daftar siswa dengan Live Search & Server-Side Pagination
      */
     public function index(Request $request)
     {
         $searchTerm = $request->query('search');
         $perPage = $request->query('perPage', 10);
 
-        // Query ini menggabungkan sis_user dan sis_student
-        $query = DB::table('sis_user')
-            ->join('sis_student', 'sis_user.id', '=', 'sis_student.id')
-            ->where('sis_user.is_student', 'yes') // Hanya ambil siswa
+        // Memetakan query persis seperti ax_get_student CI2
+        $query = DB::table('sis_student')
+            ->join('sis_user', 'sis_student.id', '=', 'sis_user.id')
+            ->where('sis_user.is_student', 'yes')
             ->select(
                 'sis_user.id',
                 'sis_student.nis',
@@ -32,7 +32,6 @@ class StudentController extends Controller
                 'sis_user.home_phone'
             );
 
-        // Logika pencarian: berdasarkan NIS atau Nama
         if ($searchTerm) {
             $query->where(function ($q) use ($searchTerm) {
                 $q->where('sis_student.nis', 'like', '%' . $searchTerm . '%')
@@ -40,7 +39,6 @@ class StudentController extends Controller
             });
         }
 
-        // Urutkan berdasarkan Nama (Fullname)
         $query->orderBy('sis_user.fullname', 'asc');
 
         $students = $query->paginate($perPage)->withQueryString();
@@ -50,18 +48,17 @@ class StudentController extends Controller
         }
 
         return view('admin.student.index', [
-            'students' => $students,
+            'students'   => $students,
             'searchTerm' => $searchTerm,
-            'perPage' => $perPage
+            'perPage'    => $perPage
         ]);
     }
 
     /**
-     * [BARU] Menampilkan form untuk membuat siswa baru.
+     * Form Tambah Siswa Baru
      */
     public function create()
     {
-        // Ambil daftar user yang merupakan orang tua (sesuai kode CI2 Anda)
         $parents = DB::table('sis_user')
                     ->where('is_parent', 'yes')
                     ->orderBy('fullname', 'asc')
@@ -73,155 +70,149 @@ class StudentController extends Controller
     }
 
     /**
-     * [MODIFIKASI] Menyimpan data siswa baru ke database (2 tabel).
-     * Username & Password sekarang di-generate otomatis.
+     * Menyimpan Data Siswa Baru (2 Tabel secara Atomic)
      */
     public function store(Request $request)
     {
-        // 1. Validasi Data (hanya yang wajib diisi)
+        // 1. Validasi Input
         $request->validate([
-            'fullname' => 'required|string|max:45',
-            'is_active' => 'required|string', // Sesuai instruksi Anda, 'Aktif' juga wajib
-            'nis' => [
-                'required', 'string', 'max:45', 'alpha_dash',
+            'fullname'  => 'required|string|max:255',
+            'is_active' => 'required|string',
+            'nis'       => [
+                'required', 'string', 'max:255', 'alpha_dash',
                 Rule::unique('sis_student', 'nis'),
                 Rule::unique('sis_user', 'username')
             ],
-            'email'    => 'nullable|email|max:45|unique:sis_user,email',
+            'email'     => 'nullable|email|max:255|unique:sis_user,email',
         ], [
             'nis.alpha_dash' => 'NIS hanya boleh berisi huruf, angka, strip (-), dan underscore (_).',
-            'nis.unique' => 'NIS ini sudah terdaftar.',
-            'email.unique' => 'Email ini sudah terdaftar.',
+            'nis.unique'     => 'NIS ini sudah terdaftar.',
+            'email.unique'   => 'Email ini sudah terdaftar.',
         ]);
 
-        // 2. Siapkan Data (Radio button)
-        $distancetoschool = $request->distancetoschool1 === 'other' 
-            ? ($request->distancetoschool2 ?? '') // Beri default jika 'other' dipilih tapi tidak diisi
-            : $request->distancetoschool1;
-            
-        $gotoschool_with = $request->gotoschool_with1 === 'other' 
-            ? ($request->gotoschool_with2 ?? '') // Beri default jika 'other' dipilih tapi tidak diisi
-            : $request->gotoschool_with1;
+        // 2. Olah Nilai Radio Button (Jarak & Pergi ke Sekolah)
+        $distancetoschool = $request->distancetoschool1 === 'other'
+            ? ($request->distancetoschool2 ?? '')
+            : ($request->distancetoschool1 ?? '');
 
-        // 3. Gunakan Transaksi Database
-        DB::transaction(function () use ($request, $distancetoschool, $gotoschool_with) {
-            
-            // 3a. Simpan ke 'sis_user'
-            // Nilai default (??) disesuaikan dengan struktur sis_user (yang BANYAK BOLEH NULL)
-            $newUserId = DB::table('sis_user')->insertGetId([
-                'fullname' => $request->fullname,
-                'nickname' => $request->nickname, // Boleh null
-                'username' => $request->nis, 
-                'password' => Hash::make($request->nis),
-                'placeofbirth' => $request->placeofbirth, // Boleh null
-                'dateofbirth' => $request->dateofbirth, // Boleh null
-                'gender' => $request->gender, // Boleh null
-                'street' => $request->street, // Boleh null
-                'city' => $request->city, // Boleh null
-                'province' => $request->province, // Boleh null
-                'country' => $request->country, // Boleh null
-                'postalcode' => $request->postalcode, // Boleh null
-                'home_phone' => $request->home_phone, // Boleh null
-                'mobile_phone' => $request->mobile_phone, // Boleh null
-                'email' => $request->email, // Boleh null
-                'religion' => $request->religion, // Boleh null
-                
-                'is_active' => $request->is_active, // Wajib
-                'is_student' => 'yes', 
-                'is_admin' => 'no',
-                'is_parent' => 'no',
-                'is_teacher' => 'no',
-                'is_educator' => 'no',
-                'is_company' => 'no', // Wajib
-                
-                'created' => now(), // Wajib
-                'updated' => now(), // Wajib
-                'update_by' => session('user_id'), // Wajib
-            ]);
+        $gotoschool_with = $request->gotoschool_with1 === 'other'
+            ? ($request->gotoschool_with2 ?? '')
+            : ($request->gotoschool_with1 ?? '');
 
-            // 3b. Simpan ke 'sis_student'
-            // Nilai default (??) disesuaikan dengan struktur sis_student (yang BANYAK NOT NULL)
+        $existingUserId = $request->input('user_id', 0);
+
+        // 3. Eksekusi Transaksi Database
+        DB::transaction(function () use ($request, $distancetoschool, $gotoschool_with, $existingUserId) {
+            
+            $studentId = $existingUserId;
+
+            // Jika bukan dari user_id existing (artinya buat user baru dari nol)
+            if (!$studentId || $studentId == "0") {
+                $activation = rand(1000, 9999) . date('YmdHis');
+
+                $studentId = DB::table('sis_user')->insertGetId([
+                    'fullname'     => $request->fullname,
+                    'nickname'     => $request->nickname ?? '',
+                    'username'     => $request->nis,
+                    'password'     => Hash::make($request->nis), // Password default = NIS
+                    'placeofbirth' => $request->placeofbirth ?? '',
+                    'dateofbirth'  => $request->dateofbirth ?: null,
+                    'gender'       => $request->gender ?? 'M',
+                    'street'       => $request->street ?? '',
+                    'city'         => $request->city ?? '',
+                    'province'     => $request->province ?? '',
+                    'country'      => $request->country ?? '',
+                    'postalcode'   => $request->postalcode ?? '',
+                    'home_phone'   => $request->home_phone ?? '',
+                    'mobile_phone' => $request->mobile_phone ?? '',
+                    'email'        => $request->email ?? '',
+                    'religion'     => $request->religion ?? '',
+                    'is_active'    => $request->is_active,
+                    'activation'   => $activation,
+                    'is_student'   => 'yes',
+                    'is_admin'     => 'no',
+                    'is_parent'    => 'no',
+                    'is_teacher'   => 'no',
+                    'is_educator'  => 'no',
+                    'is_company'   => 'no',
+                    'created'      => now(),
+                    'updated'      => now(),
+                    'update_by'    => session('user_id') ?? 1,
+                ]);
+            } else {
+                // Jika user_id sudah ada, pastikan flag is_student diupdate ke 'yes'
+                DB::table('sis_user')->where('id', $studentId)->update([
+                    'is_student' => 'yes',
+                    'updated'    => now(),
+                    'update_by'  => session('user_id') ?? 1,
+                ]);
+            }
+
+            // Simpan Detail Ke Tabel sis_student
             DB::table('sis_student')->insert([
-                'id' => $newUserId,
-                'nis' => $request->nis, // Wajib
-                
-                'nin' => $request->nin ?? '', // Wajib (NOT NULL)
-                
-                'father_id' => $request->father_id ?? 0,
-                'mother_id' => $request->mother_id ?? 0,
-                'parent_id' => $request->parent_id ?? 0,
-                'parent_relation' => $request->parent_relation ?? '', // Wajib (NOT NULL)
-                'mothertongue' => $request->mothertongue ?? '', // Wajib (NOT NULL)
-                'birthorder' => $request->birthorder ?? '', // Wajib (NOT NULL)
-                'total_sibling' => $request->total_sibling ?? '', // Wajib (NOT NULL)
-                'total_stepbrother' => $request->total_stepbrother ?? '', // Wajib (NOT NULL)
-                'total_fosterbrother' => $request->total_fosterbrother ?? '', // Wajib (NOT NULL)
-                'live_with' => $request->live_with ?? '', // Wajib (NOT NULL)
-                'distancetoschool' => $distancetoschool ?? '', // Wajib (NOT NULL)
-                'gotoschool_with' => $gotoschool_with ?? '', // Wajib (NOT NULL)
-                'cronic_desease' => $request->cronic_desease ?? '', // Wajib (NOT NULL)
-                'severe_desease' => $request->severe_desease ?? '', // Wajib (NOT NULL)
-                'height' => $request->height ?? 0,
-                'weight' => $request->weight ?? 0,
-                
-                'created' => now(),
-                'updated' => now(),
-                'update_by' => session('user_id'),
+                'id'                 => $studentId,
+                'nis'                => $request->nis,
+                'nin'                => $request->nin ?? '',
+                'parent_relation'    => $request->parent_relation ?? '',
+                'mothertongue'       => $request->mothertongue ?? '',
+                'birthorder'         => $request->birthorder ?? '',
+                'total_sibling'      => $request->total_sibling ?? '',
+                'total_stepbrother'  => $request->total_stepbrother ?? '',
+                'total_fosterbrother'=> $request->total_fosterbrother ?? '',
+                'live_with'          => $request->live_with ?? '',
+                'distancetoschool'   => $distancetoschool,
+                'gotoschool_with'    => $gotoschool_with,
+                'weight'             => $request->weight ?? 0,
+                'height'             => $request->height ?? 0,
+                'cronic_desease'     => $request->cronic_desease ?? '',
+                'severe_desease'     => $request->severe_desease ?? '',
+                'father_id'          => $request->father_id ?? 0,
+                'mother_id'          => $request->mother_id ?? 0,
+                'parent_id'          => $request->parent_id ?? 0,
+                'created'            => now(),
+                'updated'            => now(),
+                'update_by'          => session('user_id') ?? 1,
             ]);
-        }); // Transaksi Selesai
+        });
 
-        // 4. Redirect kembali
         return redirect()->route('student.index')
                          ->with('success', 'Data siswa baru berhasil ditambahkan.');
     }
 
-    public function destroy($id)
-    {
-        // Kita gunakan Transaksi untuk memastikan kedua tabel terhapus
-        DB::transaction(function () use ($id) {
-            // 1. Hapus dari sis_student (child table) terlebih dahulu
-            DB::table('sis_student')->where('id', $id)->delete();
-
-            // 2. Hapus dari sis_user (parent table)
-            DB::table('sis_user')->where('id', $id)->delete();
-        });
-
-        return redirect()->route('student.index')
-                         ->with('success', 'Data siswa berhasil dihapus.');
-    }
-
+    /**
+     * Form Edit Siswa
+     */
     public function edit(string $id)
     {
-        // 1. Ambil data gabungan dari sis_user dan sis_student
         $student = DB::table('sis_user')
                     ->join('sis_student', 'sis_user.id', '=', 'sis_student.id')
                     ->where('sis_user.id', $id)
-                    ->select('sis_user.*', 'sis_student.*') // Ambil semua kolom dari kedua tabel
+                    ->select(
+                        'sis_user.*', 
+                        'sis_student.*',
+                        'sis_user.id as id'
+                    )
                     ->first();
 
-        // Jika siswa tidak ditemukan, kembali ke index
         if (!$student) {
             return redirect()->route('student.index')->with('error', 'Data siswa tidak ditemukan.');
         }
 
-        // 2. Ambil daftar orang tua (sama seperti di method create)
         $parents = DB::table('sis_user')
                     ->where('is_parent', 'yes')
                     ->orderBy('fullname', 'asc')
                     ->get(['id', 'fullname']);
 
-        // 3. [LOGIKA PENTING] Proses data radio button untuk view
-        // Ini untuk memisahkan nilai 'other'
+        // Pemisahan Pilihan Radio Button
         $distanceOptions = ['<1 km', '1-5 km', '> 5km'];
-        $gotoOptions = ['antar jemput orang tua', 'antar jemput langganan', 'sendiri'];
+        $gotoOptions     = ['antar jemput orang tua', 'antar jemput langganan', 'sendiri'];
 
         $student->distancetoschool1 = in_array($student->distancetoschool, $distanceOptions) ? $student->distancetoschool : 'other';
         $student->distancetoschool2 = in_array($student->distancetoschool, $distanceOptions) ? '' : $student->distancetoschool;
-        
+
         $student->gotoschool_with1 = in_array($student->gotoschool_with, $gotoOptions) ? $student->gotoschool_with : 'other';
         $student->gotoschool_with2 = in_array($student->gotoschool_with, $gotoOptions) ? '' : $student->gotoschool_with;
 
-        // 4. Tampilkan view edit dengan data siswa dan data parents
         return view('admin.student.edit', [
             'student' => $student,
             'parents' => $parents
@@ -229,103 +220,102 @@ class StudentController extends Controller
     }
 
     /**
-     * [BARU] Memperbarui data siswa di database.
+     * Memperbarui Data Siswa di Database
      */
     public function update(Request $request, string $id)
     {
-        // 1. Validasi Data
-        // Mirip dengan store(), tapi 'unique' rules harus mengabaikan ID saat ini
         $request->validate([
-            'fullname' => 'required|string|max:45',
+            'fullname'  => 'required|string|max:255',
             'is_active' => 'required|string',
-            'nis' => [
-                'required', 'string', 'max:45', 'alpha_dash',
-                Rule::unique('sis_student', 'nis')->ignore($id), // Abaikan ID ini
-                Rule::unique('sis_user', 'username')->ignore($id) // Abaikan ID ini
+            'nis'       => [
+                'required', 'string', 'max:255', 'alpha_dash',
+                Rule::unique('sis_student', 'nis')->ignore($id),
+                Rule::unique('sis_user', 'username')->ignore($id)
             ],
-            'email'    => [
-                'nullable', 'email', 'max:45',
-                Rule::unique('sis_user', 'email')->ignore($id) // Abaikan ID ini
+            'email'     => [
+                'nullable', 'email', 'max:255',
+                Rule::unique('sis_user', 'email')->ignore($id)
             ],
         ], [
             'nis.alpha_dash' => 'NIS hanya boleh berisi huruf, angka, strip (-), dan underscore (_).',
-            'nis.unique' => 'NIS ini sudah terdaftar.',
-            'email.unique' => 'Email ini sudah terdaftar.',
+            'nis.unique'     => 'NIS ini sudah terdaftar.',
+            'email.unique'   => 'Email ini sudah terdaftar.',
         ]);
 
-        // 2. Siapkan Data (Radio button) - sama seperti store()
-        $distancetoschool = $request->distancetoschool1 === 'other' 
+        $distancetoschool = $request->distancetoschool1 === 'other'
             ? ($request->distancetoschool2 ?? '')
-            : $request->distancetoschool1;
-            
-        $gotoschool_with = $request->gotoschool_with1 === 'other' 
-            ? ($request->gotoschool_with2 ?? '')
-            : $request->gotoschool_with1;
+            : ($request->distancetoschool1 ?? '');
 
-        // 3. Gunakan Transaksi Database
+        $gotoschool_with = $request->gotoschool_with1 === 'other'
+            ? ($request->gotoschool_with2 ?? '')
+            : ($request->gotoschool_with1 ?? '');
+
         DB::transaction(function () use ($request, $id, $distancetoschool, $gotoschool_with) {
             
-            // 3a. Update tabel 'sis_user'
+            // 1. Update sis_user
             DB::table('sis_user')->where('id', $id)->update([
-                'fullname' => $request->fullname,
-                'nickname' => $request->nickname, // Boleh null
-                'username' => $request->nis, // Update username jika NIS berubah
-                'placeofbirth' => $request->placeofbirth,
-                'dateofbirth' => $request->dateofbirth,
-                'gender' => $request->gender,
-                'street' => $request->street,
-                'city' => $request->city,
-                'province' => $request->province,
-                'country' => $request->country,
-                'postalcode' => $request->postalcode,
-                'home_phone' => $request->home_phone,
-                'mobile_phone' => $request->mobile_phone,
-                'email' => $request->email,
-                'religion' => $request->religion,
-                'is_active' => $request->is_active,
-                // Kita tidak mengubah 'is_student', 'is_admin', dll.
-                
-                'updated' => now(),
-                'update_by' => session('user_id'),
+                'fullname'     => $request->fullname,
+                'nickname'     => $request->nickname ?? '',
+                'username'     => $request->nis,
+                'placeofbirth' => $request->placeofbirth ?? '',
+                'dateofbirth'  => $request->dateofbirth ?: null,
+                'gender'       => $request->gender ?? 'M',
+                'street'       => $request->street ?? '',
+                'city'         => $request->city ?? '',
+                'province'     => $request->province ?? '',
+                'country'      => $request->country ?? '',
+                'postalcode'   => $request->postalcode ?? '',
+                'home_phone'   => $request->home_phone ?? '',
+                'mobile_phone' => $request->mobile_phone ?? '',
+                'email'        => $request->email ?? '',
+                'religion'     => $request->religion ?? '',
+                'is_active'    => $request->is_active,
+                'updated'      => now(),
+                'update_by'    => session('user_id') ?? 1,
             ]);
 
-            // 3b. Update tabel 'sis_student'
+            // 2. Update sis_student
             DB::table('sis_student')->where('id', $id)->update([
-                'nis' => $request->nis,
-                'nin' => $request->nin ?? '',
-                'father_id' => $request->father_id ?? 0,
-                'mother_id' => $request->mother_id ?? 0,
-                'parent_id' => $request->parent_id ?? 0,
-                'parent_relation' => $request->parent_relation ?? '',
-                'mothertongue' => $request->mothertongue ?? '',
-                'birthorder' => $request->birthorder ?? '',
-                'total_sibling' => $request->total_sibling ?? '',
-                'total_stepbrother' => $request->total_stepbrother ?? '',
-                'total_fosterbrother' => $request->total_fosterbrother ?? '',
-                'live_with' => $request->live_with ?? '',
-                'distancetoschool' => $distancetoschool ?? '',
-                'gotoschool_with' => $gotoschool_with ?? '',
-                'cronic_desease' => $request->cronic_desease ?? '',
-                'severe_desease' => $request->severe_desease ?? '',
-                'height' => $request->height ?? 0,
-                'weight' => $request->weight ?? 0,
-                
-                'updated' => now(),
-                'update_by' => session('user_id'),
+                'nis'                => $request->nis,
+                'nin'                => $request->nin ?? '',
+                'father_id'          => $request->father_id ?? 0,
+                'mother_id'          => $request->mother_id ?? 0,
+                'parent_id'          => $request->parent_id ?? 0,
+                'parent_relation'    => $request->parent_relation ?? '',
+                'mothertongue'       => $request->mothertongue ?? '',
+                'birthorder'         => $request->birthorder ?? '',
+                'total_sibling'      => $request->total_sibling ?? '',
+                'total_stepbrother'  => $request->total_stepbrother ?? '',
+                'total_fosterbrother'=> $request->total_fosterbrother ?? '',
+                'live_with'          => $request->live_with ?? '',
+                'distancetoschool'   => $distancetoschool,
+                'gotoschool_with'    => $gotoschool_with,
+                'cronic_desease'     => $request->cronic_desease ?? '',
+                'severe_desease'     => $request->severe_desease ?? '',
+                'height'             => $request->height ?? 0,
+                'weight'             => $request->weight ?? 0,
+                'updated'            => now(),
+                'update_by'          => session('user_id') ?? 1,
             ]);
+        });
 
-            // Jika password diisi, update password
-            // (Kita set password = NIS jika diubah)
-            if ($request->filled('nis')) {
-                DB::table('sis_user')->where('id', $id)->update([
-                    'password' => Hash::make($request->nis)
-                ]);
-            }
-
-        }); // Transaksi Selesai
-
-        // 4. Redirect kembali
         return redirect()->route('student.index')
                          ->with('success', 'Data siswa berhasil diperbarui.');
+    }
+
+    /**
+     * Menghapus Data Siswa secara Aman
+     */
+    public function destroy($id)
+    {
+        DB::transaction(function () use ($id) {
+            // Hapus child (sis_student) terlebih dahulu untuk menghindari FK error 1451
+            DB::table('sis_student')->where('id', $id)->delete();
+            // Hapus parent (sis_user)
+            DB::table('sis_user')->where('id', $id)->delete();
+        });
+
+        return redirect()->route('student.index')
+                         ->with('success', 'Data siswa berhasil dihapus.');
     }
 }
