@@ -43,36 +43,44 @@
 {{-- [TAMBAHAN] JavaScript untuk pencarian live --}}
 <script>
     document.addEventListener('DOMContentLoaded', function () {
-        const searchInput = document.getElementById('user-search-input');
-        const form = document.getElementById('user-filter-form');
-        let debounceTimer;
+    const tableContainer = document.getElementById('user-table-container');
+    const searchInput = document.getElementById('user-search-input');
+    const form = document.getElementById('user-filter-form');
+    let debounceTimer;
 
-        searchInput.addEventListener('keyup', function (e) {
-            clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => {
-                performSearch();
-            }, 500); // Tunggu 500ms setelah user berhenti mengetik
-        });
+    function fetchTableData(url) {
+        fetch(url, {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(response => response.text())
+        .then(html => {
+            tableContainer.innerHTML = html;
+            window.history.pushState({ path: url }, '', url);
+        })
+        .catch(error => console.error('Error fetching table data:', error));
+    }
 
-        function performSearch() {
+    // Event listener saat mengetik pencarian
+    searchInput.addEventListener('keyup', function () {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
             const formData = new FormData(form);
             const params = new URLSearchParams(formData);
             const url = `{{ route('admin.user.index') }}?${params.toString()}`;
+            fetchTableData(url);
+        }, 500);
+    });
 
-            // Update URL di browser tanpa reload
-            window.history.pushState({ path: url }, '', url);
-
-            fetch(url, {
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest' // Penting untuk deteksi AJAX di Laravel
-                }
-            })
-            .then(response => response.text())
-            .then(html => {
-                document.getElementById('user-table-container').innerHTML = html;
-            })
-            .catch(error => console.error('Error during fetch:', error));
+    // Event listener untuk klik tombol paginasi
+    tableContainer.addEventListener('click', function(event) {
+        if (event.target.tagName === 'A' && event.target.closest('.page-item')) {
+            event.preventDefault();
+            const url = event.target.href;
+            if (url) {
+                fetchTableData(url);
+            }
         }
     });
+});
 </script>
 @endpush
