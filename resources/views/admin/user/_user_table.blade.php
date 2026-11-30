@@ -50,16 +50,9 @@
     </div>
 </div>
 
-{{-- [PERBAIKAN] Tambahkan blok footer untuk menampilkan link paginasi --}}
+{{-- Paginasi persis seperti pada _student_table.blade.php --}}
 @if ($users->hasPages())
 <div class="card-footer bg-body-tertiary">
-    <div class="d-flex justify-content-between align-items-center flex-wrap">
-        <div class="small text-muted mb-2 mb-md-0">
-            Showing {{ $users->firstItem() }} to {{ $users->lastItem() }} of {{ $users->total() }} entries
-        </div>
-        <div>
-            {{ $users->links() }}
-        </div>
-    </div>
+    {{ $users->links() }}
 </div>
 @endif
