@@ -12,68 +12,193 @@ use Illuminate\Support\Facades\Log;
 class ClassUserController extends Controller
 {
     /**
-     * Menampilkan halaman utama (daftar siswa, form edit).
-     * [PERBAIKAN]: Method ini sekarang juga menangani load data awal & AJAX.
+     * Menampilkan halaman utama (daftar siswa per kelas & form pencarian).
      */
     public function index(Request $request, $class_list_id)
-{
-    // 1. Ambil Info Detail Kelas
-    $class_info = $this->getClassInfo($class_list_id);
-    if (!$class_info) {
-        return redirect()->route('class_list.index')->with('error', 'Kelas tidak ditemukan.');
-    }
+    {
+        // 1. Ambil Info Detail Kelas
+        $class_info = $this->getClassInfo($class_list_id);
+        if (!$class_info) {
+            return redirect()->route('class_list.index')->with('error', 'Kelas tidak ditemukan.');
+        }
 
-    // 2. Ambil data dropdown tahun ajaran (untuk fitur copy)
-    $all_years = DB::table('sis_cyear')->orderBy('date_start', 'desc')->get();
+        // 2. Ambil data dropdown tahun ajaran (untuk fitur copy)
+        $all_years = DB::table('sis_cyear')->orderBy('date_start', 'desc')->get();
 
-    // 3. Default perPage & search
-    $search = $request->query('search');
-    $perPage = $request->query('perPage', 10);
+        // 3. Default perPage & search
+        $search = $request->query('search');
+        $perPage = $request->query('perPage', 10);
 
-    // 4. Query Daftar Siswa
-    $query = DB::table('sis_class_user as cu')
-        ->join('sis_user as u', 'cu.user_id', '=', 'u.id')
-        ->join('sis_student as s', 'u.id', '=', 's.id')
-        ->where('cu.class_list_id', $class_list_id)
-        ->where('u.is_active', 'yes')
-        ->select(
-            'cu.id as class_user_id',
-            'u.id as user_id',
-            'u.fullname',
-            'u.placeofbirth',
-            'u.dateofbirth',
-            'cu.is_active as class_is_active',
-            'u.is_active as user_is_active'
-        );
+        // 4. Query Daftar Siswa
+        $query = DB::table('sis_class_user as cu')
+            ->join('sis_user as u', 'cu.user_id', '=', 'u.id')
+            ->join('sis_student as s', 'u.id', '=', 's.id')
+            ->where('cu.class_list_id', $class_list_id)
+            ->where('u.is_active', 'yes')
+            ->select(
+                'cu.id as class_user_id',
+                'u.id as user_id',
+                'u.fullname',
+                'u.placeofbirth',
+                'u.dateofbirth',
+                'cu.is_active as class_is_active',
+                'u.is_active as user_is_active'
+            );
 
-    if ($search) {
-        $query->where('u.fullname', 'like', '%' . $search . '%');
-    }
+        if ($search) {
+            $query->where('u.fullname', 'like', '%' . $search . '%');
+        }
 
-    $list_data = $query->orderBy('u.fullname', 'asc')
-                       ->paginate($perPage)
-                       ->withQueryString();
+        $list_data = $query->orderBy('u.fullname', 'asc')
+                           ->paginate($perPage)
+                           ->withQueryString();
 
-    // jika request AJAX (untuk pagination/search)
-    if ($request->ajax()) {
-        return view('admin.class_user._student_table', [
+        // Jika request AJAX (untuk pagination/search live)
+        if ($request->ajax()) {
+            return view('admin.class_user._student_table', [
+                'list_data' => $list_data,
+                'class_list_id' => $class_list_id
+            ]);
+        }
+
+        return view('admin.class_user.index', [
+            'class_info' => $class_info,
+            'all_years' => $all_years,
+            'other_classes' => [],
+            'class_list_id' => $class_list_id,
             'list_data' => $list_data,
-            'class_list_id' => $class_list_id
+            'perPage' => $perPage
         ]);
     }
 
-    // 6. Tampilkan view utama (tanpa edit_data)
-    return view('admin.class_user.index', [
-        'class_info' => $class_info,
-        'all_years' => $all_years,
-        'other_classes' => [],
-        'class_list_id' => $class_list_id,
-        'list_data' => $list_data,
-        'perPage' => $perPage
+    /**
+ * Menyimpan siswa baru ke kelas
+ */
+public function store(Request $request, $class_list_id)
+{
+    // 1. Validasi input
+    $request->validate([
+        'student_id' => 'required|exists:sis_user,id'
     ]);
+
+    // 2. Ambil tahun ajaran kelas
+    $class_info = DB::table('sis_class_list as cl')
+        ->join('sis_cyear as cy', 'cl.cyear_id', '=', 'cy.id')
+        ->where('cl.id', $class_list_id)
+        ->select('cy.date_start', 'cy.date_end')
+        ->first();
+
+    if (!$class_info) {
+        return back()->with('error', 'Data tahun ajaran tidak ditemukan.');
+    }
+
+    // 3. Cek duplikat siswa
+    $exists = DB::table('sis_class_user')
+        ->where('class_list_id', $class_list_id)
+        ->where('user_id', $request->student_id)
+        ->exists();
+
+    if ($exists) {
+        return back()->withErrors([
+            'student_id' => 'Siswa ini sudah terdaftar di kelas.'
+        ]);
+    }
+
+    try {
+        // Transaction agar Atomic (Semua Berhasil / Rollback)
+        DB::transaction(function () use ($class_list_id, $request, $class_info) {
+            DB::table('sis_class_user')->insert([
+                'class_list_id' => $class_list_id,
+                'user_id'       => $request->student_id,
+                'join_start'    => $class_info->date_start,
+                'join_end'      => $class_info->date_end,
+                'is_active'     => 'yes',
+                'custom_field'  => '', // [PERBAIKAN] Menambahkan custom_field agar tidak memicu MySQL Error 1364
+                'update_by'     => session('user_id'),
+                'created'       => now(),
+                'updated'       => now(),
+            ]);
+
+            // Sinkronisasi Tagihan Siswa
+            $this->syncPayItemsForStudent($request->student_id, $class_list_id);
+        });
+
+        return redirect()
+            ->route('class_user.index', $class_list_id)
+            ->with('success', 'Siswa berhasil ditambahkan ke kelas.');
+
+    } catch (\Exception $e) {
+        return redirect()
+            ->route('class_user.index', $class_list_id)
+            ->with('error', 'Gagal menambahkan siswa ke kelas: ' . $e->getMessage());
+    }
 }
 
-   
+    /**
+ * Menyalin siswa terpilih ke kelas lain (Fitur Copy Students)
+ */
+public function copyStudents(Request $request, $class_list_id)
+{
+    $request->validate([
+        'class_copy_id' => 'required|integer|gt:0',
+        'student_ids' => 'required|array|min:1',
+    ],[
+        'class_copy_id.gt' => 'Kelas tujuan wajib dipilih.',
+        'student_ids.required' => 'Minimal satu siswa harus dipilih.'
+    ]);
+
+    $new_class_id = $request->class_copy_id;
+    $student_ids = $request->student_ids; 
+    
+    $class_users_to_copy = DB::table('sis_class_user')
+                             ->where('class_list_id', $class_list_id)
+                             ->whereIn('user_id', $student_ids)
+                             ->get();
+
+    $newEntries = [];
+    foreach ($class_users_to_copy as $cu) {
+        $exists = DB::table('sis_class_user')
+                    ->where('class_list_id', $new_class_id)
+                    ->where('user_id', $cu->user_id)
+                    ->exists();
+        
+        if (!$exists) {
+            $newEntries[] = [
+                'user_id'       => $cu->user_id,
+                'class_list_id' => $new_class_id,
+                'join_start'    => $cu->join_start,
+                'join_end'      => $cu->join_end,
+                'is_active'     => $cu->is_active,
+                'custom_field'  => $cu->custom_field ?? '', // [PERBAIKAN] Menambahkan custom_field agar tidak memicu MySQL Error 1364
+                'update_by'     => session('user_id'),
+                'created'       => now(),
+                'updated'       => now(),
+            ];
+        }
+    }
+    
+    if (!empty($newEntries)) {
+        try {
+            DB::transaction(function () use ($newEntries, $new_class_id) {
+                DB::table('sis_class_user')->insert($newEntries);
+                
+                foreach ($newEntries as $entry) {
+                    $this->syncPayItemsForStudent($entry['user_id'], $new_class_id);
+                }
+            });
+
+            return redirect()->route('class_user.index', $new_class_id)
+                             ->with('success', count($newEntries) . ' siswa berhasil disalin ke kelas baru.');
+        } catch (\Exception $e) {
+            return redirect()->route('class_user.index', $class_list_id)
+                             ->with('error', 'Gagal menyalin siswa: ' . $e->getMessage());
+        }
+    }
+
+    return redirect()->route('class_user.index', $class_list_id)
+                     ->with('error', 'Tidak ada siswa yang disalin (mungkin sudah ada di kelas tujuan).');
+}
+
     /**
      * Menghapus siswa dari kelas
      */
@@ -90,72 +215,10 @@ class ClassUserController extends Controller
     }
 
     /**
-     * Menyalin siswa terpilih ke kelas lain
-     */
-    public function copyStudents(Request $request, $class_list_id)
-    {
-        $request->validate([
-            'class_copy_id' => 'required|integer|gt:0',
-            'student_ids' => 'required|array|min:1',
-        ],[
-            'class_copy_id.gt' => 'Kelas tujuan wajib dipilih.',
-            'student_ids.required' => 'Minimal satu siswa harus dipilih.'
-        ]);
-
-        $new_class_id = $request->class_copy_id;
-        $student_ids = $request->student_ids; 
-        
-        $class_users_to_copy = DB::table('sis_class_user')
-                                 ->where('class_list_id', $class_list_id)
-                                 ->whereIn('user_id', $student_ids)
-                                 ->get();
-
-        $newEntries = [];
-        foreach ($class_users_to_copy as $cu) {
-            // Cek duplikat di kelas baru
-            $exists = DB::table('sis_class_user')
-                        ->where('class_list_id', $new_class_id)
-                        ->where('user_id', $cu->user_id)
-                        ->exists();
-            
-            if (!$exists) {
-                $newEntries[] = [
-                    'user_id' => $cu->user_id,
-                    'class_list_id' => $new_class_id,
-                    'join_start' => $cu->join_start,
-                    'join_end' => $cu->join_end,
-                    'is_active' => $cu->is_active,
-                    'custom_field' => $cu->custom_field ?? '',
-                    'update_by' => session('user_id'),
-                    'created' => now(),
-                    'updated' => now(),
-                    // [PERBAIKAN] Semua kolom scholarship DIHAPUS
-                ];
-            }
-        }
-        
-        if (!empty($newEntries)) {
-            DB::table('sis_class_user')->insert($newEntries);
-            
-            // [PENTING] Sinkronisasi tagihan untuk siswa yang disalin
-            foreach ($newEntries as $entry) {
-                $this->syncPayItemsForStudent($entry['user_id'], $new_class_id);
-            }
-
-            return redirect()->route('class_user.index', $new_class_id)
-                             ->with('success', count($newEntries) . ' siswa berhasil disalin ke kelas baru.');
-        }
-
-        return redirect()->route('class_user.index', $class_list_id)
-                         ->with('error', 'Tidak ada siswa yang disalin (mungkin sudah ada di kelas tujuan).');
-    }
-
-    /**
-     * [HELPER] Sinkronisasi PayItem 
+     * Helper Sinkronisasi PayItem (Komponen Pembayaran Kelas ke Siswa)
      */
     private function syncPayItemsForStudent($user_id, $class_list_id)
     {
-        // 1. Hapus item bayar siswa yang bentrok dengan item bayar kelas
         DB::table('sis_userpayitem')
             ->where('user_id', $user_id)
             ->whereIn('payitem_id', function ($query) use ($class_list_id) {
@@ -165,7 +228,6 @@ class ClassUserController extends Controller
             })
             ->delete();
 
-        // 2. Salin item pembayaran dari KELAS ke SISWA
         $payitemsToCopy = DB::select(
             "SELECT cu.user_id, cp.*
                 FROM sis_class_user cu, sis_classpayitem cp
@@ -179,21 +241,19 @@ class ClassUserController extends Controller
         $userPayItems = [];
         foreach ($payitemsToCopy as $pay) {
             $userPayItems[] = [
-                'user_id' => $pay->user_id,
-                'payitem_id' => $pay->payitem_id,
-                'coa_cash' => $pay->coa_cash,
-                'coa_cash2' => 0,
+                'user_id'        => $pay->user_id,
+                'payitem_id'     => $pay->payitem_id,
+                'coa_cash'       => $pay->coa_cash,
+                'coa_cash2'      => 0,
                 'coa_receivable' => $pay->coa_receivable,
-                'coa_payable' => $pay->coa_payable,
-                'coa_revenue' => $pay->coa_revenue,
-                'coa_cost' => $pay->coa_cost,
-                'payvalue' => $pay->payvalue,
-                'pay_repeat' => $pay->pay_repeat,
-                'pay_start' => $pay->pay_start,
-                'pay_end' => $pay->pay_end,
-                'note' => $pay->note,
-                'custom_field' => null,
-                'is_active' => 'yes',
+                'coa_payable'   => $pay->coa_payable,
+                'coa_revenue'    => $pay->coa_revenue,
+                'coa_cost'       => $pay->coa_cost,
+                'payvalue'       => $pay->payvalue,
+                'pay_repeat'     => $pay->pay_repeat,
+                'pay_start'      => $pay->pay_start,
+                'pay_end'        => $pay->pay_end,
+                'note'           => $pay->note,
             ];
         }
 
@@ -203,7 +263,7 @@ class ClassUserController extends Controller
     }
 
     /**
-     * Helper untuk mengambil info detail kelas
+     * Helper untuk mengambil info detail header kelas
      */
     private function getClassInfo($class_list_id)
     {
@@ -235,7 +295,7 @@ class ClassUserController extends Controller
     }
 
     /**
-     * [AJAX] Ambil daftar kelas berdasarkan tahun ajaran (kecuali kelas saat ini)
+     * [AJAX] Ambil daftar kelas berdasarkan tahun ajaran
      */
     public function ajaxGetClassesByYear(Request $request)
     {
@@ -246,7 +306,7 @@ class ClassUserController extends Controller
 
         $classes = DB::table('sis_class_list')
             ->where('cyear_id', $cyear_id)
-            ->where('id', '!=', $current_class_id) // Jangan tampilkan kelas ini sendiri
+            ->where('id', '!=', $current_class_id)
             ->orderBy('title', 'asc')
             ->select('id', 'title')
             ->get();
@@ -255,181 +315,133 @@ class ClassUserController extends Controller
     }
 
     /**
-     * Export Data Siswa per Kelas ke Excel
+     * [AJAX] Pencarian live siswa untuk Form Tambah Siswa
      */
-    public function exportExcel($class_list_id)
+    public function ajaxSearchStudents(Request $request)
     {
-        // 1. Ambil Info Kelas (untuk nama file)
-        $class_info = DB::table('sis_class_list')->where('id', $class_list_id)->first();
-        $file_name = 'Data_Siswa_Kelas_' . str_replace(' ', '_', $class_info->title) . '.xls';
+        $keyword = $request->q;
 
-        // 2. Query Data (Replikasi dari kode lama 'exp_classuser')
-        $data = DB::table('sis_class_list as cl')
-            ->join('sis_class_user as cu', 'cl.id', '=', 'cu.class_list_id')
-            ->join('sis_user as u', 'cu.user_id', '=', 'u.id')
+        $students = DB::table('sis_user as u')
             ->join('sis_student as s', 'u.id', '=', 's.id')
-            ->leftJoin('sis_user as ayah', 's.father_id', '=', 'ayah.id')
-            ->leftJoin('sis_user as ibu', 's.mother_id', '=', 'ibu.id')
-            ->where('cl.id', $class_list_id)
-            ->where('u.is_active', 'yes') // Hanya siswa aktif
-            ->select(
-                'cl.title as kelas',
-                'u.fullname as nama',
-                'u.gender as jenis_kelamin',
-                'u.placeofbirth as tempat_lahir',
-                'u.dateofbirth as tanggal_lahir',
-                's.nis',
-                'u.street as jalan',
-                'u.city as kota',
-                'ayah.fullname as ayah',
-                'ibu.fullname as ibu',
-                'u.home_phone as tlp_rumah',
-                'u.mobile_phone as hp'
-            )
-            ->orderBy('u.fullname', 'asc')
+            ->where('u.fullname', 'LIKE', "%{$keyword}%")
+            ->limit(10)
+            ->select('u.id', 'u.fullname', 's.nis')
             ->get();
 
-        // 3. Generate Output HTML Table (Excel akan membacanya sebagai tabel)
-        return response()->streamDownload(function() use ($data) {
-            echo '<html><head><meta charset="UTF-8"></head><body>';
-            echo '<table border="1" cellpadding="5" cellspacing="0">';
-            
-            // Header Tabel
-            echo '<tr style="background-color: #f2f2f2; font-weight: bold;">
-                    <th>No</th>
-                    <th>Kelas</th>
-                    <th>Nama Siswa</th>
-                    <th>L/P</th>
-                    <th>Tempat Lahir</th>
-                    <th>Tanggal Lahir</th>
-                    <th>NIS</th>
-                    <th>Alamat</th>
-                    <th>Kota</th>
-                    <th>Nama Ayah</th>
-                    <th>Nama Ibu</th>
-                    <th>Tlp Rumah</th>
-                    <th>HP</th>
-                  </tr>';
+        if ($students->isEmpty()) {
+            return '<div class="p-2 text-muted small">Tidak ada siswa ditemukan.</div>';
+        }
 
-            // Isi Data
-            $no = 1;
-            foreach ($data as $row) {
-                // Konversi Gender (F->P, M->L) sesuai kode lama
-                $gender = ($row->jenis_kelamin == 'F') ? 'P' : 'L';
-                
-                // Format Tanggal
-                $tgl_lahir = ($row->tanggal_lahir && $row->tanggal_lahir != '0000-00-00') 
-                             ? date('d-m-Y', strtotime($row->tanggal_lahir)) 
-                             : '-';
+        $html = '';
+        foreach ($students as $s) {
+            $html .= '
+                <div class="list-group-item list-group-item-action res-item"
+                    data-id="'.$s->id.'"
+                    data-name="'.$s->fullname.'"
+                    data-nis="'.$s->nis.'">
+                    '.$s->fullname.' — NIS: '.$s->nis.'
+                </div>
+            ';
+        }
 
-                echo '<tr>';
-                echo '<td>' . $no++ . '</td>';
-                echo '<td>' . $row->kelas . '</td>';
-                echo '<td>' . $row->nama . '</td>';
-                echo '<td style="text-align:center;">' . $gender . '</td>';
-                echo '<td>' . $row->tempat_lahir . '</td>';
-                echo '<td>' . $tgl_lahir . '</td>'; // Excel otomatis mendeteksi format tanggal
-                echo '<td style="mso-number-format:\'\@\'">' . $row->nis . '</td>'; // Format Text agar 0 di depan tidak hilang
-                echo '<td>' . $row->jalan . '</td>';
-                echo '<td>' . $row->kota . '</td>';
-                echo '<td>' . $row->ayah . '</td>';
-                echo '<td>' . $row->ibu . '</td>';
-                echo '<td style="mso-number-format:\'\@\'">' . $row->tlp_rumah . '</td>';
-                echo '<td style="mso-number-format:\'\@\'">' . $row->hp . '</td>';
-                echo '</tr>';
-            }
-
-            echo '</table></body></html>';
-        }, $file_name, [
-            "Content-Type" => "application/vnd.ms-excel",
-            "Content-Disposition" => "attachment; filename=\"$file_name\"",
-            "Pragma" => "no-cache",
-            "Cache-Control" => "must-revalidate, post-check=0, pre-check=0",
-            "Expires" => "0"
-        ]);
+        return $html;
     }
 
-    public function ajaxSearchStudents(Request $request)
+    /**
+ * Export Data Siswa per Kelas ke Excel
+ */
+public function exportExcel($class_list_id)
 {
-    $keyword = $request->q;
+    // 1. Ambil Info Kelas (untuk nama file)
+    $class_info = DB::table('sis_class_list')->where('id', $class_list_id)->first();
+    
+    // Gunakan ekstensi .xls
+    $file_name = 'Data_Siswa_Kelas_' . str_replace(' ', '_', $class_info->title ?? 'Kelas') . '.xls';
 
-    $students = DB::table('sis_user as u')
+    // 2. Query Data (Replikasi dari kode lama 'exp_classuser')
+    $data = DB::table('sis_class_list as cl')
+        ->join('sis_class_user as cu', 'cl.id', '=', 'cu.class_list_id')
+        ->join('sis_user as u', 'cu.user_id', '=', 'u.id')
         ->join('sis_student as s', 'u.id', '=', 's.id')
-        ->where('u.fullname', 'LIKE', "%{$keyword}%")
-        ->limit(10)
-        ->select('u.id', 'u.fullname', 's.nis')
+        ->leftJoin('sis_user as ayah', 's.father_id', '=', 'ayah.id')
+        ->leftJoin('sis_user as ibu', 's.mother_id', '=', 'ibu.id')
+        ->where('cl.id', $class_list_id)
+        ->where('u.is_active', 'yes')
+        ->select(
+            'cl.title as kelas',
+            'u.fullname as nama',
+            'u.gender as jenis_kelamin',
+            'u.placeofbirth as tempat_lahir',
+            'u.dateofbirth as tanggal_lahir',
+            's.nis',
+            'u.street as jalan',
+            'u.city as kota',
+            'ayah.fullname as ayah',
+            'ibu.fullname as ibu',
+            'u.home_phone as tlp_rumah',
+            'u.mobile_phone as hp'
+        )
+        ->orderBy('u.fullname', 'asc')
         ->get();
 
-    if ($students->isEmpty()) {
-        return '<div class="p-2 text-muted small">Tidak ada siswa ditemukan.</div>';
-    }
+    // 3. Generate Output Stream dengan Header yang Ditingkatkan
+    return response()->streamDownload(function() use ($data) {
+        echo '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">';
+        echo '<head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">';
+        echo '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Data Siswa</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->';
+        echo '</head><body>';
+        echo '<table border="1" cellpadding="5" cellspacing="0">';
+        
+        // Header Tabel
+        echo '<tr style="background-color: #f2f2f2; font-weight: bold;">
+                <th>No</th>
+                <th>Kelas</th>
+                <th>Nama Siswa</th>
+                <th>L/P</th>
+                <th>Tempat Lahir</th>
+                <th>Tanggal Lahir</th>
+                <th>NIS</th>
+                <th>Alamat</th>
+                <th>Kota</th>
+                <th>Nama Ayah</th>
+                <th>Nama Ibu</th>
+                <th>Tlp Rumah</th>
+                <th>HP</th>
+              </tr>';
 
-    $html = '';
+        // Isi Data
+        $no = 1;
+        foreach ($data as $row) {
+            $gender = ($row->jenis_kelamin == 'F') ? 'P' : 'L';
+            
+            $tgl_lahir = ($row->tanggal_lahir && $row->tanggal_lahir != '0000-00-00') 
+                         ? date('d-m-Y', strtotime($row->tanggal_lahir)) 
+                         : '-';
 
-    foreach ($students as $s) {
-        $html .= '
-            <div class="list-group-item list-group-item-action res-item"
-                data-id="'.$s->id.'"
-                data-name="'.$s->fullname.'"
-                data-nis="'.$s->nis.'">
+            echo '<tr>';
+            echo '<td>' . $no++ . '</td>';
+            echo '<td>' . htmlspecialchars($row->kelas) . '</td>';
+            echo '<td>' . htmlspecialchars($row->nama) . '</td>';
+            echo '<td style="text-align:center;">' . $gender . '</td>';
+            echo '<td>' . htmlspecialchars($row->tempat_lahir) . '</td>';
+            echo '<td>' . $tgl_lahir . '</td>';
+            echo '<td style="mso-number-format:\'\@\'">' . htmlspecialchars($row->nis) . '</td>';
+            echo '<td>' . htmlspecialchars($row->jalan) . '</td>';
+            echo '<td>' . htmlspecialchars($row->kota) . '</td>';
+            echo '<td>' . htmlspecialchars($row->ayah) . '</td>';
+            echo '<td>' . htmlspecialchars($row->ibu) . '</td>';
+            echo '<td style="mso-number-format:\'\@\'">' . htmlspecialchars($row->tlp_rumah) . '</td>';
+            echo '<td style="mso-number-format:\'\@\'">' . htmlspecialchars($row->hp) . '</td>';
+            echo '</tr>';
+        }
 
-                '.$s->fullname.' — NIS: '.$s->nis.'
-            </div>
-        ';
-    }
-
-    return $html;
-}
-
-
-public function store(Request $request, $class_list_id)
-{
-    // Validasi hanya siswa
-    $request->validate([
-        'student_id' => 'required|exists:sis_user,id'
+        echo '</table></body></html>';
+    }, $file_name, [
+        "Content-Type" => "application/vnd.ms-excel; charset=UTF-8",
+        "Content-Disposition" => "attachment; filename=\"$file_name\"",
+        "Pragma" => "no-cache",
+        "Cache-Control" => "must-revalidate, post-check=0, pre-check=0",
+        "Expires" => "0"
     ]);
-
-    // Ambil tahun ajaran kelas
-    $class_info = DB::table('sis_class_list as cl')
-        ->join('sis_cyear as cy', 'cl.cyear_id', '=', 'cy.id')
-        ->where('cl.id', $class_list_id)
-        ->select('cy.date_start', 'cy.date_end')
-        ->first();
-
-    if (!$class_info) {
-        return back()->with('error', 'Data tahun ajaran tidak ditemukan.');
-    }
-
-    // Cek duplikat siswa
-    $exists = DB::table('sis_class_user')
-        ->where('class_list_id', $class_list_id)
-        ->where('user_id', $request->student_id)
-        ->exists();
-
-    if ($exists) {
-        return back()->withErrors([
-            'student_id' => 'Siswa ini sudah terdaftar di kelas.'
-        ]);
-    }
-
-    // Insert data siswa ke kelas
-    DB::table('sis_class_user')->insert([
-        'class_list_id' => $class_list_id,
-        'user_id'       => $request->student_id,
-        'join_start'    => $class_info->date_start,   // otomatis
-        'join_end'      => $class_info->date_end,     // otomatis
-        'is_active'     => 'yes',
-        'custom_field'  => '',
-        'update_by'     => session('user_id'),
-        'created'       => now(),
-        'updated'       => now(),
-    ]);
-
-    $this->syncPayItemsForStudent($request->student_id, $class_list_id);
-
-    return redirect()
-        ->route('class_user.index', $class_list_id)
-        ->with('success', 'Siswa berhasil ditambahkan ke kelas.');
 }
-
 }

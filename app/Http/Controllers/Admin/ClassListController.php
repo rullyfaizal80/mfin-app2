@@ -123,40 +123,60 @@ class ClassListController extends Controller
         ]);
     }
 
-    /**
-     * Menyimpan kelas baru ke database
-     */
-    public function store(Request $request)
-    {
-        $request->validate([
-            'title' => 'required|string|max:45',
-            'cyear_id' => 'required|integer|gt:0',
-            'csubject_id' => 'required|integer|gt:0',
-            'ctype_id' => 'required|integer|gt:0',
-        ], [
-            'cyear_id.gt' => 'Tahun Ajaran wajib dipilih.',
-            'csubject_id.gt' => 'Jurusan wajib dipilih.',
-            'ctype_id.gt' => 'Tipe wajib dipilih.',
-        ]);
+   /**
+ * Menyimpan kelas baru
+ */
+public function store(Request $request)
+{
+    $request->validate([
+        'title' => 'required|string|max:255',
+    ]);
 
-        DB::table('sis_class_list')->insert([
-            'title' => $request->title,
-            'cschool_id' => $request->cschool_id ?? 0,
-            'cyear_id' => $request->cyear_id,
-            'csubject_id' => $request->csubject_id,
-            'cgrade_id' => $request->cgrade_id ?? 0,
-            'cgroup_id' => $request->cgroup_id ?? 0,
-            'ctype_id' => $request->ctype_id,
-            'parent1_id' => $request->parent1_id ?? 0,
-            'parent2_id' => $request->parent2_id ?? 0,
-            'customfield' => '', // [PERBAIKAN] Kolom 'customfield' diisi string kosong
-            'update_by' => session('user_id'),
-            'created' => now(),
-            'updated' => now(),
-        ]);
+    DB::table('sis_class_list')->insert([
+        'cschool_id'  => $request->input('cschool_id', 0),
+        'title'       => $request->input('title'),
+        'cyear_id'    => $request->input('cyear_id', 0),
+        'csubject_id' => $request->input('csubject_id', 0),
+        'cgrade_id'   => $request->input('cgrade_id', 0),
+        'cgroup_id'   => $request->input('cgroup_id', 0),
+        'ctype_id'    => $request->input('ctype_id', 0),
+        'parent1_id'  => $request->input('parent1_id', 0),
+        'parent2_id'  => $request->input('parent2_id', 0),
+        'customfield' => '', // [PERBAIKAN] Menambahkan customfield agar tidak memicu MySQL Error 1364
+        'update_by'   => session('user_id'),
+        'created'     => now(),
+        'updated'     => now(),
+    ]);
 
-        return redirect()->route('class_list.index')->with('success', 'Kelas baru berhasil ditambahkan.');
-    }
+    return redirect()->route('class_list.index')->with('success', 'Kelas berhasil ditambahkan.');
+}
+
+/**
+ * Memperbarui data kelas
+ */
+public function update(Request $request, $id)
+{
+    $request->validate([
+        'title' => 'required|string|max:255',
+    ]);
+
+    DB::table('sis_class_list')->where('id', $id)->update([
+        'cschool_id'  => $request->input('cschool_id', 0),
+        'title'       => $request->input('title'),
+        'cyear_id'    => $request->input('cyear_id', 0),
+        'csubject_id' => $request->input('csubject_id', 0),
+        'cgrade_id'   => $request->input('cgrade_id', 0),
+        'cgroup_id'   => $request->input('cgroup_id', 0),
+        'ctype_id'    => $request->input('ctype_id', 0),
+        'parent1_id'  => $request->input('parent1_id', 0),
+        'parent2_id'  => $request->input('parent2_id', 0),
+        'customfield' => '', // [PERBAIKAN] Menambahkan customfield
+        'update_by'   => session('user_id'),
+        'updated'     => now(),
+    ]);
+
+    return redirect()->route('class_list.index')->with('success', 'Kelas berhasil diperbarui.');
+}
 
     /**
      * Menampilkan form untuk mengedit kelas
@@ -172,40 +192,6 @@ class ClassListController extends Controller
             'data' => $data,
             'dropdowns' => $this->getFormData()
         ]);
-    }
-
-    /**
-     * Memperbarui data kelas di database
-     */
-    public function update(Request $request, string $id)
-    {
-        $request->validate([
-            'title' => 'required|string|max:45',
-            'cyear_id' => 'required|integer|gt:0',
-            'csubject_id' => 'required|integer|gt:0',
-            'ctype_id' => 'required|integer|gt:0',
-        ], [
-            'cyear_id.gt' => 'Tahun Ajaran wajib dipilih.',
-            'csubject_id.gt' => 'Jurusan wajib dipilih.',
-            'ctype_id.gt' => 'Tipe wajib dipilih.',
-        ]);
-
-        DB::table('sis_class_list')->where('id', $id)->update([
-            'title' => $request->title,
-            'cschool_id' => $request->cschool_id ?? 0,
-            'cyear_id' => $request->cyear_id,
-            'csubject_id' => $request->csubject_id,
-            'cgrade_id' => $request->cgrade_id ?? 0,
-            'cgroup_id' => $request->cgroup_id ?? 0,
-            'ctype_id' => $request->ctype_id,
-            'parent1_id' => $request->parent1_id ?? 0,
-            'parent2_id' => $request->parent2_id ?? 0,
-            'customfield' => '', // [PERBAIKAN] Kolom 'customfield' diisi string kosong
-            'update_by' => session('user_id'),
-            'updated' => now(),
-        ]);
-
-        return redirect()->route('class_list.index')->with('success', 'Data kelas berhasil diperbarui.');
     }
 
     /**

@@ -1,114 +1,167 @@
 @extends('layouts.app')
 
-@section('title', 'Kelas Baru | MFIN')
+@section('title', 'Tambah Kelas | MFIN')
 
 @section('content')
     <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
         <h1 class="h2">Tambah Kelas Baru</h1>
-    </div>
-
-    <div class="card">
-        <div class="card-body">
-            @if ($errors->any())
-                <div class="alert alert-danger" role="alert">
-                    <strong>Terjadi Kesalahan!</strong>
-                    <ul class="mb-0">
-                        @foreach ($errors->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
-                </div>
-            @endif
-
-            <form action="{{ route('class_list.store') }}" method="POST">
-                @csrf
-                <div class="row g-3">
-                    <div class="col-md-6">
-                        <label for="title" class="form-label">Nama Kelas *</label>
-                        <input type="text" class="form-control" id="title" name="title" value="{{ old('title') }}" required>
-                    </div>
-                    <div class="col-md-6">
-                        <label for="cschool_id" class="form-label">Sekolah</label>
-                        <select id="cschool_id" name="cschool_id" class="form-select">
-                            <option value="0">- Pilih Sekolah -</option>
-                            @foreach($dropdowns['schools'] as $item)
-                                <option value="{{ $item->id }}" {{ old('cschool_id') == $item->id ? 'selected' : '' }}>{{ $item->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label for="cyear_id" class="form-label">Tahun Ajaran *</label>
-                        <select id="cyear_id" name="cyear_id" class="form-select" required>
-                            <option value="0">- Pilih Tahun Ajaran -</option>
-                            @foreach($dropdowns['years'] as $item)
-                                <option value="{{ $item->id }}" {{ old('cyear_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-md-6">
-                        <label for="csubject_id" class="form-label">Jurusan *</label>
-                        <select id="csubject_id" name="csubject_id" class="form-select" required>
-                            <option value="0">- Pilih Jurusan -</option>
-                            @foreach($dropdowns['subjects'] as $item)
-                                <option value="{{ $item->id }}" {{ old('csubject_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="col-md-4">
-                        <label for="cgrade_id" class="form-label">Tingkat</label>
-                        <select id="cgrade_id" name="cgrade_id" class="form-select">
-                            <option value="0">- Pilih Tingkat -</option>
-                            @foreach($dropdowns['grades'] as $item)
-                                <option value="{{ $item->id }}" {{ old('cgrade_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label for="cgroup_id" class="form-label">Grup</label>
-                        <select id="cgroup_id" name="cgroup_id" class="form-select">
-                            <option value="0">- Pilih Grup -</option>
-                            @foreach($dropdowns['groups'] as $item)
-                                <option value="{{ $item->id }}" {{ old('cgroup_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label for="ctype_id" class="form-label">Tipe *</label>
-                        <select id="ctype_id" name="ctype_id" class="form-select" required>
-                            <option value="0">- Pilih Tipe -</option>
-                            @foreach($dropdowns['types'] as $item)
-                                <option value="{{ $item->id }}" {{ old('ctype_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="col-md-6">
-                        <label for="parent1_id" class="form-label">Wali Kelas 1</label>
-                        <select id="parent1_id" name="parent1_id" class="form-select">
-                            <option value="0">- Pilih Wali Kelas 1 -</option>
-                             @foreach($dropdowns['teachers'] as $item)
-                                <option value="{{ $item->id }}" {{ old('parent1_id') == $item->id ? 'selected' : '' }}>{{ $item->fullname }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-md-6">
-                        <label for="parent2_id" class="form-label">Wali Kelas 2</label>
-                        <select id="parent2_id" name="parent2_id" class="form-select">
-                            <option value="0">- Pilih Wali Kelas 2 -</option>
-                             @foreach($dropdowns['teachers'] as $item)
-                                <option value="{{ $item->id }}" {{ old('parent2_id') == $item->id ? 'selected' : '' }}>{{ $item->fullname }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="col-12 text-end">
-                        <hr>
-                        <button type="submit" class="btn btn-primary"><i class="bi bi-save me-1"></i> Simpan Kelas</button>
-                        <a href="{{ route('class_list.index') }}" class="btn btn-secondary"><i class="bi bi-x-circle me-1"></i> Batal</a>
-                    </div>
-                </div>
-            </form>
+        <div class="btn-toolbar mb-2 mb-md-0">
+            <a href="{{ route('class_list.index') }}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-arrow-left-circle"></i> Kembali
+            </a>
         </div>
     </div>
+
+    @if ($errors->any())
+        <div class="alert alert-danger alert-dismissible fade show mb-4" role="alert">
+            <strong>Terjadi Kesalahan!</strong>
+            <ul class="mb-0">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    @endif
+
+    <form action="{{ route('class_list.store') }}" method="POST">
+        @csrf
+        <div class="row">
+            {{-- KOLOM KIRI (45% / 6 Col): Class List Details --}}
+            <div class="col-md-6 mb-4">
+                <div class="card h-100">
+                    <div class="card-header bg-body-tertiary fw-bold">
+                        Class List Details
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3 row">
+                            <label for="cschool_id" class="col-sm-4 col-form-label text-sm-end">Sekolah</label>
+                            <div class="col-sm-8">
+                                <select id="cschool_id" name="cschool_id" class="form-select form-select-sm">
+                                    @foreach($dropdowns['schools'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('cschool_id') == $item->id ? 'selected' : '' }}>{{ $item->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="title" class="col-sm-4 col-form-label text-sm-end">Nama <span class="text-danger">*</span></label>
+                            <div class="col-sm-8">
+                                <input type="text" class="form-control form-control-sm @error('title') is-invalid @enderror" id="title" name="title" value="{{ old('title') }}" maxlength="255" required>
+                                @error('title')
+                                    <div class="invalid-feedback">{{ $message }}</div>
+                                @enderror
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="cyear_id" class="col-sm-4 col-form-label text-sm-end">Tahun Ajaran</label>
+                            <div class="col-sm-8">
+                                <select id="cyear_id" name="cyear_id" class="form-select form-select-sm">
+                                    @foreach($dropdowns['years'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('cyear_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="csubject_id" class="col-sm-4 col-form-label text-sm-end">Jurusan</label>
+                            <div class="col-sm-8">
+                                <select id="csubject_id" name="csubject_id" class="form-select form-select-sm">
+                                    @foreach($dropdowns['subjects'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('csubject_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="cgrade_id" class="col-sm-4 col-form-label text-sm-end">Tingkat</label>
+                            <div class="col-sm-8">
+                                <select id="cgrade_id" name="cgrade_id" class="form-select form-select-sm">
+                                    @foreach($dropdowns['grades'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('cgrade_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="cgroup_id" class="col-sm-4 col-form-label text-sm-end">Grup</label>
+                            <div class="col-sm-8">
+                                <select id="cgroup_id" name="cgroup_id" class="form-select form-select-sm">
+                                    @foreach($dropdowns['groups'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('cgroup_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="ctype_id" class="col-sm-4 col-form-label text-sm-end">Tipe</label>
+                            <div class="col-sm-8">
+                                <select id="ctype_id" name="ctype_id" class="form-select form-select-sm">
+                                    @foreach($dropdowns['types'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('ctype_id') == $item->id ? 'selected' : '' }}>{{ $item->title }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            {{-- KOLOM KANAN (45% / 6 Col): Parent Class --}}
+            <div class="col-md-6 mb-4">
+                <div class="card h-100">
+                    <div class="card-header bg-body-tertiary fw-bold">
+                        Parent Class
+                    </div>
+                    <div class="card-body">
+                        <div class="mb-3 row">
+                            <label for="parent1_id" class="col-sm-4 col-form-label text-sm-end">Parent 1</label>
+                            <div class="col-sm-8">
+                                <select id="parent1_id" name="parent1_id" class="form-select form-select-sm">
+                                    <option value="0">-Choose Teacher 1-</option>
+                                    @foreach($dropdowns['teachers'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('parent1_id') == $item->id ? 'selected' : '' }}>{{ $item->fullname }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3 row">
+                            <label for="parent2_id" class="col-sm-4 col-form-label text-sm-end">Parent 2</label>
+                            <div class="col-sm-8">
+                                <select id="parent2_id" name="parent2_id" class="form-select form-select-sm">
+                                    <option value="0">-Choose Teacher 2-</option>
+                                    @foreach($dropdowns['teachers'] as $item)
+                                        <option value="{{ $item->id }}" {{ old('parent2_id') == $item->id ? 'selected' : '' }}>{{ $item->fullname }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mt-4">
+                            <span class="text-danger small">(* Mandatory</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- TOMBOL SUBMIT --}}
+        <div class="row">
+            <div class="col-12 text-center my-3">
+                <button type="submit" name="save" class="btn btn-primary px-4 me-2">
+                    <i class="bi bi-save"></i> Save
+                </button>
+                <a href="{{ route('class_list.index') }}" class="btn btn-secondary px-4">
+                    <i class="bi bi-x-circle"></i> Cancel
+                </a>
+            </div>
+        </div>
+    </form>
 @endsection
