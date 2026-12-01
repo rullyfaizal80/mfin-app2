@@ -169,118 +169,85 @@ class TeacherController extends Controller
         ]);
     }
 
-    /**
-     * [PERBAIKAN] Memperbarui data pendidik (Personal Detail).
-     * Termasuk upload KTP, bank_acc, is_parent, training, organization.
-     */
-    /**
-     * [PERBAIKAN] Memperbarui data pendidik (Personal Detail).
-     * Menghapus 'training' dan 'organization' dari update ini.
-     */
     public function update(Request $request, string $id)
-    {
-        // 1. Validasi Data (Sudah benar, NIK tidak dicek unique)
-        $request->validate([
-            'fullname' => 'required|string|max:45',
-            'nik' => ['required', 'string', 'max:45', 'alpha_dash'],
-            'email' => ['nullable', 'email', 'max:45', Rule::unique('sis_user', 'email')->ignore($id)],
-            'ktp_upload' => 'nullable|file|mimes:jpg,jpeg,png|max:1024' // Validasi KTP
-        ], [
-            'nik.alpha_dash' => 'NIK/NIP hanya boleh berisi huruf, angka, strip (-), dan underscore (_).',
-            'email.unique' => 'Email ini sudah terdaftar.',
-            'ktp_upload.max' => 'Ukuran file KTP tidak boleh lebih dari 1MB.'
+{
+    $request->validate([
+        'fullname'   => 'required|string|max:45',
+        'nik'        => ['required', 'string', 'max:45', 'alpha_dash'],
+        'email'      => ['nullable', 'email', 'max:45', Rule::unique('sis_user', 'email')->ignore($id)],
+        'ktp_upload' => 'nullable|file|mimes:jpg,jpeg,png|max:1024'
+    ], [
+        'nik.alpha_dash' => 'NIK/NIP hanya boleh berisi huruf, angka, strip (-), dan underscore (_).',
+        'email.unique'   => 'Email ini sudah terdaftar.',
+        'ktp_upload.max' => 'Ukuran file KTP tidak boleh lebih dari 1MB.'
+    ]);
+
+    DB::transaction(function () use ($request, $id) {
+        // 1. Update sis_user
+        DB::table('sis_user')->where('id', $id)->update([
+            'fullname'     => $request->fullname,
+            'nickname'     => $request->nickname ?? '',
+            'username'     => $request->nik,
+            'placeofbirth' => $request->placeofbirth ?? '',
+            'dateofbirth'  => $request->dateofbirth ?: null,
+            'gender'       => $request->gender ?? 'M',
+            'street'       => $request->street ?? '',
+            'city'         => $request->city ?? '',
+            'province'     => $request->province ?? '',
+            'country'      => $request->country ?? '',
+            'postalcode'   => $request->postalcode ?? '',
+            'home_phone'   => $request->home_phone ?? '',
+            'mobile_phone' => $request->mobile_phone ?? '',
+            'email'        => $request->email ?? '',
+            'religion'     => $request->religion ?? '',
+            'bank_acc'     => $request->bank_acc ?? '',
+            'is_active'    => $request->is_active ?? 'yes',
+            'is_parent'    => $request->is_parent ?? 'no',
+            'updated'      => now(),
+            'update_by'    => session('user_id') ?? 1,
         ]);
 
-        // 2. Gunakan Transaksi Database
-        DB::transaction(function () use ($request, $id) {
+        // 2. Data sis_teacher
+        $teacherData = [
+            'nik'                   => $request->nik,
+            'emp_status'            => $request->emp_status ?? 'permanent',
+            'att_id'                => $request->att_id ?? 0,
+            'grade'                 => $request->grade ?? '',
+            'license_no'            => $request->license_no ?? '',
+            'foundation_license_no' => $request->foundation_license_no ?? '',
+            'career_objective'     => $request->career_objective ?? '',
+            'skill'                 => $request->skill ?? '',
+            'reference'             => $request->reference ?? '',
+            'note'                  => $request->note ?? '',
+            'updated'               => now(),
+            'update_by'             => session('user_id') ?? 1,
+        ];
+
+        // 3. Handle Upload KTP aman
+        if ($request->hasFile('ktp_upload')) {
+            $oldData = DB::table('sis_teacher')->find($id);
+            if ($oldData && $oldData->personal_identity) {
+                $oldFilePath = public_path('uploads/teachers/' . $oldData->personal_identity);
+                if (file_exists($oldFilePath)) {
+                    @unlink($oldFilePath);
+                }
+            }
+
+            $filename = 'personal_identity' . $id . '.' . $request->file('ktp_upload')->getClientOriginalExtension();
             
-            // 3a. Update tabel 'sis_user'
-            DB::table('sis_user')->where('id', $id)->update([
-                'fullname' => $request->fullname,
-                'nickname' => $request->nickname,
-                'username' => $request->nik,
-                'password' => Hash::make($request->nik),
-                'placeofbirth' => $request->placeofbirth,
-                'dateofbirth' => $request->dateofbirth,
-                'gender' => $request->gender,
-                'street' => $request->street,
-                'city' => $request->city,
-                'province' => $request->province,
-                'country' => $request->country,
-                'postalcode' => $request->postalcode,
-                'home_phone' => $request->home_phone,
-                'mobile_phone' => $request->mobile_phone,
-                'email' => $request->email,
-                'religion' => $request->religion,
-                'bank_acc' => $request->bank_acc ?? '',
-                'is_active' => $request->is_active,
-                'is_parent' => $request->is_parent ?? 'no',
-                'updated' => now(),
-                'update_by' => session('user_id'),
-            ]);
+            // Simpan langsung ke public/uploads/teachers
+            $request->file('ktp_upload')->move(public_path('uploads/teachers'), $filename);
 
-            // 3b. Siapkan data untuk 'sis_teacher'
-            $teacherData = [
-                'nik' => $request->nik,
-                'emp_status' => $request->emp_status ?? 'permanent',
-                'att_id' => $request->att_id ?? 0,
-                'grade' => $request->grade ?? '',
-                'license_no' => $request->license_no ?? '',
-                'foundation_license_no' => $request->foundation_license_no ?? '',
-                'career_objective' => $request->career_objective ?? '',
-                'skill' => $request->skill ?? '',
-                'reference' => $request->reference ?? '',
-                'note' => $request->note ?? '',
-                // [DIHAPUS] 'training' dan 'organization' dihapus dari sini
-                'updated' => now(),
-                'update_by' => session('user_id'),
-            ];
-
-            // 3c. Handle Upload File KTP jika ada file baru
-           if ($request->hasFile('ktp_upload')) {
-
-    // Ambil data lama
-    $oldData = DB::table('sis_teacher')->find($id);
-
-    // Hapus file lama jika ada
-    if ($oldData && $oldData->personal_identity) {
-        $oldFilePath = 'uploads/teachers/' . $oldData->personal_identity;
-
-        if (file_exists(public_path($oldFilePath))) {
-            unlink(public_path($oldFilePath));
+            $teacherData['personal_identity'] = $filename;
         }
-    }
 
-    // Buat nama file baru
-    $filename = 'personal_identity' . $id . '.' . 
-                $request->file('ktp_upload')->getClientOriginalExtension();
+        DB::table('sis_teacher')->where('id', $id)->update($teacherData);
+    });
 
-    // Simpan file langsung ke public/uploads/teachers
-    $request->file('ktp_upload')->storeAs(
-        'uploads/teachers', 
-        $filename, 
-        'public_uploads'    // disk custom
-    );
-
-    // Simpan ke DB hanya nama filenya
-    $teacherData['personal_identity'] = $filename;
+    return redirect()->route('teacher.edit', $id)
+                     ->with('success', 'Data pendidik berhasil diperbarui.');
 }
 
-
-            // 3d. Update 'sis_teacher'
-            // Kita gunakan 'update' saja, asumsi data sudah dibuat saat 'create'
-            DB::table('sis_teacher')->where('id', $id)->update($teacherData);
-
-        }); // Transaksi Selesai
-        
-        // [PERBAIKAN] Redirect kembali ke halaman edit (Tab 1) agar bisa lihat perubahan
-        return redirect()->route('teacher.edit', $id)
-                         ->with('success', 'Data pendidik berhasil diperbarui.');
-    }
-
-    /**
-     * Menghapus data guru/pendidik dari database (6 tabel).
-     */
     public function destroy($id)
     {
         if ($id == session('user_id')) {
@@ -289,13 +256,16 @@ class TeacherController extends Controller
         }
 
         DB::transaction(function () use ($id) {
-            // 0. Hapus file KTP jika ada
+            // 0. Hapus file KTP dari public/uploads/teachers jika ada
             $oldData = DB::table('sis_teacher')->find($id);
             if ($oldData && $oldData->personal_identity) {
-                Storage::delete('public/uploads/teachers/' . $oldData->personal_identity);
+                $oldFilePath = public_path('uploads/teachers/' . $oldData->personal_identity);
+                if (file_exists($oldFilePath)) {
+                    unlink($oldFilePath);
+                }
             }
 
-            // 1. Hapus data CV
+            // 1. Hapus data CV (child tables)
             DB::table('sis_education_level')->where('teacher_id', $id)->delete();
             DB::table('sis_work_experience')->where('teacher_id', $id)->delete();
             DB::table('sis_training')->where('teacher_id', $id)->delete();

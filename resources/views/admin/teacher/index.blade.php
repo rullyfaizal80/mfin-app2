@@ -23,7 +23,7 @@
             <form id="teacher-filter-form" action="{{ route('teacher.index') }}" method="GET">
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
                     <div class="input-group input-group-sm" style="max-width: 300px;">
-                        <input type="text" id="teacher-search-input" class="form-control" name="search" placeholder="Cari berdasarkan NIK atau Nama..." value="{{ $searchTerm ?? '' }}">
+                        <input type="text" id="teacher-search-input" class="form-control" name="search" placeholder="Cari berdasarkan NIP atau Nama..." value="{{ $searchTerm ?? '' }}">
                         <span class="input-group-text"><i class="bi bi-search"></i></span>
                     </div>
                     <div class="input-group input-group-sm justify-content-end" style="max-width: 200px;">
