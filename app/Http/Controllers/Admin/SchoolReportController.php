@@ -5,16 +5,15 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
 
 class SchoolReportController extends Controller
 {
     /**
-     * HALAMAN UTAMA (INDEX)
+     * HALAMAN UTAMA (INDEX) - DIBUKA INSTAN < 0.1 DETIK
      */
     public function index(Request $request)
     {
-        // 1. QUERY LIST KELAS
+        // 1. AMBIL LIST KELAS UNTUK DROPDOWN (QUERY RINGAN)
         $classList = DB::table('sis_class_list as cl')
             ->join('sis_csubject as s', 'cl.csubject_id', '=', 's.id')
             ->join('sis_cyear as cy', 'cl.cyear_id', '=', 'cy.id') 
@@ -23,9 +22,7 @@ class SchoolReportController extends Controller
             ->orderBy('cl.title', 'asc')
             ->get();
 
-        $selectedClass = null;
-
-        // 2. Default Checkbox
+        // 2. Default Checkbox State
         if (!$request->has('filter_btn') && !$request->has('page') && !$request->has('search')) {
             $request->merge([
                 'nis' => 'on', 'fullname_sis' => 'on', 'old' => 'on',      
@@ -33,66 +30,72 @@ class SchoolReportController extends Controller
             ]);
         }
 
-        // 3. QUERY UTAMA (SISWA)
-        $query = DB::table('sis_user as u')
-            ->join('sis_student as s', 'u.id', '=', 's.id') 
-            ->leftJoin('sis_class_user as cu', 'u.id', '=', 'cu.user_id') 
-            ->leftJoin('sis_user as father', 's.father_id', '=', 'father.id')
-            ->leftJoin('sis_user as mother', 's.mother_id', '=', 'mother.id')
-            ->select(
-                'u.id as user_id', 
-                'u.fullname', 
-                'u.placeofbirth', 
-                'u.dateofbirth',
-                'u.mobile_phone', 
-                'u.home_phone', 
-                'u.gender',
-                DB::raw("CONCAT(IFNULL(u.street,''), ', ', IFNULL(u.city,'')) as full_address"),
-                's.nis',
-                'father.fullname as father_name',
-                'mother.fullname as mother_name'
-            );
+        // JIKA PERMINTAAN DARI AJAX FETCH (Memuat Tabel Data)
+        if ($request->ajax()) {
+            $query = DB::table('sis_user as u')
+                ->join('sis_student as s', 'u.id', '=', 's.id') 
+                ->leftJoin('sis_class_user as cu', 'u.id', '=', 'cu.user_id') 
+                ->leftJoin('sis_user as father', 's.father_id', '=', 'father.id')
+                ->leftJoin('sis_user as mother', 's.mother_id', '=', 'mother.id')
+                ->select(
+                    'u.id as user_id', 
+                    'u.fullname', 
+                    'u.placeofbirth', 
+                    'u.dateofbirth',
+                    'u.mobile_phone', 
+                    'u.home_phone', 
+                    'u.gender',
+                    'u.street',
+                    'u.city',
+                    's.nis',
+                    'father.fullname as father_name',
+                    'mother.fullname as mother_name'
+                )
+                ->where('u.is_student', 'yes'); 
 
-        // FILTER WAJIB: Hanya siswa
-        $query->where('u.is_student', 'yes'); 
+            // Filter Kelas
+            $classId = $request->fclass_list;
+            if ($request->filled('fclass_list') && $classId != '0' && $classId != 'all') {
+                $query->where('cu.class_list_id', $classId);
+            }
 
-        // 4. FILTER KELAS
-        $classId = $request->fclass_list;
+            // Filter Search Keyword
+            if ($request->filled('search')) {
+                $keyword = $request->search;
+                $query->where(function($q) use ($keyword) {
+                    $q->where('u.fullname', 'like', "%{$keyword}%")
+                      ->orWhere('s.nis', 'like', "%{$keyword}%");
+                });
+            }
 
-        if ($request->filled('fclass_list') && $classId != '0' && $classId != 'all') {
-            $selectedClass = $classList->where('id', $classId)->first();
-            $query->where('cu.class_list_id', $classId);
+            $perPage = (int) $request->input('per_page', 10); 
+            if (!in_array($perPage, [10, 25, 50, 100])) {
+                $perPage = 10;
+            }
+
+            $students = $query->groupBy([
+                    'u.id', 'u.fullname', 'u.placeofbirth', 'u.dateofbirth',
+                    'u.mobile_phone', 'u.home_phone', 'u.gender', 'u.street',
+                    'u.city', 's.nis', 'father.fullname', 'mother.fullname'
+                ])
+                ->orderBy('u.fullname', 'asc')
+                ->paginate($perPage)
+                ->withQueryString();
+
+            foreach ($students as $st) {
+                $st->full_address = trim(($st->street ? $st->street . ', ' : '') . ($st->city ?? ''));
+            }
+
+            // Return partial view khusus tabel saja
+            return view('school.report._student_table', [
+                'students' => $students,
+                'req' => $request
+            ]);
         }
 
-        // 4.5 FILTER PENCARIAN (NAMA / NIS)
-        if ($request->filled('search')) {
-            $keyword = $request->search;
-            $query->where(function($q) use ($keyword) {
-                $q->where('u.fullname', 'like', "%{$keyword}%")
-                  ->orWhere('s.nis', 'like', "%{$keyword}%");
-            });
-        }
-
-        // Urutkan nama
-        $query->orderBy('u.fullname', 'asc');
-
-        // --- UPDATE BAGIAN INI (PAGINATION DYNAMIC) ---
-        
-        // Ambil nilai per_page dari input, default ke 10 jika tidak ada
-        $perPage = $request->input('per_page', 10); 
-        
-        // Validasi agar user tidak menginput angka aneh (opsional, tapi bagus untuk keamanan)
-        if(!in_array($perPage, [10, 25, 50, 100])) {
-            $perPage = 10;
-        }
-
-        // Eksekusi
-        $students = $query->paginate($perPage)->withQueryString();
-
+        // JIKA BUKAN AJAX (PERTAMA KALI MENU DIKLIK) -> RETURN VIEW UTAMA TANPA QUERY TUNGGU
         return view('school.report.index', [
             'classList' => $classList,
-            'students'  => $students,
-            'selectedClass' => $selectedClass,
             'req' => $request
         ]);
     }
@@ -104,7 +107,7 @@ class SchoolReportController extends Controller
     {
         $classId = $request->fclass_list;
 
-        // 1. HEADER LAPORAN
+        // 1. Header Laporan
         $classTitle = "SEMUA DATA SISWA AKTIF"; 
         $subjectTitle = "Tahun Ajaran: " . date('Y');
 
@@ -116,20 +119,19 @@ class SchoolReportController extends Controller
                 ->select('cl.title', 's.title as subject', 'cy.title as year_title')
                 ->first();
             
-            if($classInfo){
+            if ($classInfo) {
                 $classTitle = "KELAS: " . strtoupper($classInfo->title);
                 $subjectTitle = strtoupper($classInfo->subject) . " (" . $classInfo->year_title . ")";
             }
         }
 
-        // 2. DEFINISI KOLOM (UPDATED: L/P DIPISAH)
+        // 2. Definisi Kolom Cetak Dinamis
         $columns = [];
         $columns['NO'] = 'no'; 
 
         if ($request->has('nis'))           $columns['NIS'] = 'nis';
         if ($request->has('fullname_sis'))  $columns['NAMA SISWA'] = 'fullname';
         
-        // PERUBAHAN DISINI: Memisahkan L/P dan Tgl Lahir
         if ($request->has('old')) {
             $columns['L/P'] = 'gender';
             $columns['TGL LAHIR'] = 'dob'; 
@@ -139,45 +141,49 @@ class SchoolReportController extends Controller
         if ($request->has('no_hp'))         $columns['NO HP'] = 'mobile_phone';
         if ($request->has('fullname_par'))  $columns['ORANG TUA'] = 'parents'; 
 
-        // 3. QUERY DATA
+        // 3. Query Data Siswa (Fixed GroupBy)
         $query = DB::table('sis_user as u')
             ->join('sis_student as s', 'u.id', '=', 's.id')
             ->leftJoin('sis_class_user as cu', 'u.id', '=', 'cu.user_id')
             ->leftJoin('sis_user as father', 's.father_id', '=', 'father.id')
             ->leftJoin('sis_user as mother', 's.mother_id', '=', 'mother.id')
             ->select(
-                'u.fullname', 'u.dateofbirth', 'u.gender', 'u.mobile_phone',
-                DB::raw("CONCAT(IFNULL(u.street,''), ', ', IFNULL(u.city,'')) as full_address"),
+                'u.id as user_id',
+                'u.fullname', 'u.dateofbirth', 'u.gender', 'u.mobile_phone', 'u.street', 'u.city',
                 's.nis',
                 'father.fullname as father_name',
                 'mother.fullname as mother_name'
-            );
-        
-        $query->where('u.is_student', 'yes');
+            )
+            ->where('u.is_student', 'yes');
 
         if ($classId && $classId != '0' && $classId != 'all') {
             $query->where('cu.class_list_id', $classId);
-        } else {
-             $query->orderBy('u.fullname', 'asc');
         }
 
-        $students = $query->orderBy('u.fullname', 'asc')->get();
+        $students = $query->groupBy([
+                'u.id',
+                'u.fullname', 'u.dateofbirth', 'u.gender', 'u.mobile_phone', 'u.street', 'u.city',
+                's.nis',
+                'father.fullname',
+                'mother.fullname'
+            ])
+            ->orderBy('u.fullname', 'asc')
+            ->get();
 
-        // 4. FORMATTING DATA
+        // 4. Formatting Data di PHP
         $data = [];
         $no = 1;
-        foreach($students as $row) {
+        foreach ($students as $row) {
             $item = new \stdClass();
             $item->no = $no++;
             $item->nis = $row->nis;
             $item->fullname = strtoupper($row->fullname);
             
-            // PISAH DATA L/P DAN TGL LAHIR
-            $item->gender = ($row->gender == 'L') ? 'L' : 'P';
+            $item->gender = ($row->gender == 'L' || $row->gender == 'M') ? 'L' : 'P';
             $item->dob = $row->dateofbirth ? date('d M Y', strtotime($row->dateofbirth)) : '-';
             
-            $item->full_address = $row->full_address;
-            $item->mobile_phone = $row->mobile_phone;
+            $item->full_address = trim(($row->street ? $row->street . ', ' : '') . ($row->city ?? '-'));
+            $item->mobile_phone = $row->mobile_phone ?: '-';
 
             $ayah = $row->father_name ?? '-';
             $ibu  = $row->mother_name ?? '-';
@@ -199,7 +205,6 @@ class SchoolReportController extends Controller
      */
     public function detail($user_id)
     {
-        // 1. AMBIL DATA PRIBADI SISWA
         $student = DB::table('sis_user as u')
             ->leftJoin('sis_student as s', 'u.id', '=', 's.id')
             ->leftJoin('sis_user as father', 's.father_id', '=', 'father.id')
@@ -219,13 +224,12 @@ class SchoolReportController extends Controller
 
         if (!$student) abort(404);
 
-        // 2. AMBIL RIWAYAT KELAS (FIX: INI YANG MENYEBABKAN ERROR SEBELUMNYA)
         $historyKelas = DB::table('sis_class_user as cu')
             ->join('sis_class_list as cl', 'cu.class_list_id', '=', 'cl.id')
             ->join('sis_csubject as s', 'cl.csubject_id', '=', 's.id')
             ->join('sis_cyear as cy', 'cl.cyear_id', '=', 'cy.id')
             ->where('cu.user_id', $user_id)
-            ->orderBy('cy.date_start', 'desc') // Urutkan dari tahun terbaru
+            ->orderBy('cy.date_start', 'desc')
             ->select(
                 'cl.title as class_name',
                 's.title as subject',
@@ -234,14 +238,13 @@ class SchoolReportController extends Controller
             )
             ->get();
 
-        // Ambil nama kelas aktif saat ini (untuk keperluan judul jika perlu)
         $activeClass = $historyKelas->where('is_active', 'yes')->first();
         $className = $activeClass ? $activeClass->class_name : '-';
 
         return view('school.report.detail', [
             'student' => $student,
             'className' => $className,
-            'historyKelas' => $historyKelas // Variabel ini sekarang dikirim ke view
+            'historyKelas' => $historyKelas
         ]);
     }
 }

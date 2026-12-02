@@ -2,22 +2,40 @@
 
 @section('title', 'Laporan Data Kelas | MIMHa Finance')
 
+@push('styles')
+<style>
+    /* Styling Loading State khusus di tengah area tabel */
+    .table-loading-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 250px;
+        background: rgba(255, 255, 255, 0.85);
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        z-index: 10;
+    }
+</style>
+@endpush
+
 @section('content')
     <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-        <h1 class="h3">Laporan Data Kelas Siswa</h1>
+        <h1 class="h3">Report Data Kelas Siswa</h1>
     </div>
 
     {{-- ========================================================== --}}
-    {{-- FORM FILTER (UKURAN KECIL / COMPACT)                       --}}
+    {{-- FORM FILTER & CETAK (TAMPIL LANGSUNG / BUKAN DI KETENGAHIN) --}}
     {{-- ========================================================== --}}
-    <form action="{{ route('school.report.index') }}" method="GET">
+    <form action="{{ route('school.report.index') }}" method="GET" id="filter-form">
         <div class="card mb-4 border-start border-4 border-primary">
             <div class="card-body p-3"> 
                 <h6 class="card-title fw-bold text-primary mb-3">Filter Tampilan & Cetak</h6>
                 
-                {{-- AREA CHECKBOX (Font Kecil) --}}
+                {{-- AREA CHECKBOX --}}
                 <div class="row g-2 mb-3 small"> 
-                    {{-- Kolom 1 --}}
                     <div class="col-md-4">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" name="nis" id="nis" {{ $req->nis ? 'checked' : '' }}>
@@ -29,7 +47,6 @@
                         </div>
                     </div>
                     
-                    {{-- Kolom 2 --}}
                     <div class="col-md-4">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" name="old" id="old" {{ $req->old ? 'checked' : '' }}>
@@ -41,7 +58,6 @@
                         </div>
                     </div>
 
-                    {{-- Kolom 3 --}}
                     <div class="col-md-4">
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" name="no_hp" id="no_hp" {{ $req->no_hp ? 'checked' : '' }}>
@@ -54,11 +70,11 @@
                     </div>
                 </div>
 
-                {{-- DROPDOWN KELAS & TOMBOL (Ukuran Small) --}}
+                {{-- DROPDOWN KELAS & TOMBOL --}}
                 <div class="row align-items-end border-top pt-3">
                     <div class="col-md-5">
                         <label class="form-label fw-bold small mb-1">Pilih Kelas</label>
-                        <select name="fclass_list" class="form-select form-select-sm border-primary" onchange="this.form.submit()">
+                        <select name="fclass_list" id="fclass_list" class="form-select form-select-sm border-primary">
                             <option value="">- Semua Siswa Aktif -</option>
                             @foreach($classList as $cl)
                                 <option value="{{ $cl->id }}" {{ $req->fclass_list == $cl->id ? 'selected' : '' }}>
@@ -69,26 +85,23 @@
                     </div>
                     <div class="col-md-7 d-flex gap-2">
                         <button type="submit" name="filter_btn" value="1" class="btn btn-primary btn-sm px-3">
-                            <i class="bi bi-search"></i> Tampilkan
+                            <i class="bi bi-search me-1"></i> Tampilkan
                         </button>
 
-                        @if($students->count() > 0)
-                            <button type="submit" 
-                                    formaction="{{ route('school.report.print') }}" 
-                                    formtarget="_blank" 
-                                    class="btn btn-outline-danger btn-sm px-3">
-                                <i class="bi bi-printer"></i> Cetak PDF
-                            </button>
-                        @endif
+                        <button type="submit" 
+                                formaction="{{ route('school.report.print') }}" 
+                                formtarget="_blank" 
+                                class="btn btn-outline-danger btn-sm px-3">
+                            <i class="bi bi-printer me-1"></i> Cetak PDF
+                        </button>
                     </div>
                 </div>
             </div>
         </div>
     </form>
 
-
     {{-- ========================================================== --}}
-    {{-- TABEL DATA (UKURAN NORMAL)                                 --}}
+    {{-- CARD TABEL UTAMA                                           --}}
     {{-- ========================================================== --}}
     <div class="card shadow-sm">
         
@@ -96,99 +109,124 @@
         <div class="card-body py-3 border-bottom bg-light">
             <div class="row justify-content-center"> 
                 <div class="col-md-10">
-                    <form action="{{ url()->current() }}" method="GET" class="d-flex justify-content-between align-items-center w-100">
-                        
-                        {{-- Hidden Inputs (Menjaga Filter) --}}
-                        @if(request('fclass_list'))
-                            <input type="hidden" name="fclass_list" value="{{ request('fclass_list') }}">
-                        @endif
-                        @foreach(['nis', 'fullname_sis', 'old', 'adress', 'no_hp', 'fullname_par'] as $chk)
-                            @if(request($chk) == 'on') <input type="hidden" name="{{ $chk }}" value="on"> @endif
-                        @endforeach          
-
-                        {{-- KIRI: Search Bar (Ukuran Normal) --}}
+                    <div class="d-flex justify-content-between align-items-center w-100">
                         <div class="input-group me-3" style="max-width: 60%;"> 
-                            <input type="text" name="search" class="form-control" placeholder="Cari Nama Siswa atau NIS..." value="{{ request('search') }}">
-                            <button class="btn btn-primary" type="submit"><i class="fa fa-search"></i> Cari</button>
-                            @if(request('search'))
-                                <a href="{{ url()->current() }}?fclass_list={{ request('fclass_list') }}&per_page={{ request('per_page', 10) }}&nis=on&fullname_sis=on&old=on&adress=on" class="btn btn-danger"><i class="fa fa-times"></i></a>
-                            @endif
+                            <input type="text" name="search" id="search-input" class="form-control" placeholder="Cari Nama Siswa atau NIS..." value="{{ request('search') }}">
+                            <button class="btn btn-primary" type="button" id="btn-search"><i class="bi bi-search"></i> Cari</button>
                         </div>
 
-                        {{-- KANAN: Pagination Dropdown (Ukuran Normal) --}}
                         <div class="d-flex align-items-center">
                             <span class="me-2 text-nowrap text-muted">Tampilkan:</span>
-                            <select name="per_page" class="form-select" style="width: 80px;" onchange="this.form.submit()">
+                            <select name="per_page" id="per_page" class="form-select" style="width: 80px;">
                                 <option value="10" {{ request('per_page') == 10 ? 'selected' : '' }}>10</option>
                                 <option value="25" {{ request('per_page') == 25 ? 'selected' : '' }}>25</option>
                                 <option value="50" {{ request('per_page') == 50 ? 'selected' : '' }}>50</option>
                             </select>
                         </div>
-                    </form>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center py-3">
-            <span>
-                <i class="bi bi-people-fill me-2"></i>
-                @if($selectedClass)
-                    Siswa Kelas: <span class="text-primary">{{ $selectedClass->title }}</span>
-                @else
-                    Seluruh Data Siswa
-                @endif
-            </span>
-            <span class="badge bg-secondary">{{ $students->total() }} Data</span>
+        <div class="card-header bg-white fw-bold py-3">
+            <i class="bi bi-people-fill me-2"></i> Data Siswa
         </div>
         
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                {{-- TABEL NORMAL (Tanpa font size inline, tanpa table-sm) --}}
-                <table class="table table-hover table-striped mb-0 align-middle">
-                    <thead class="table-dark">
-                        <tr>
-                            <th class="text-center" width="5%">No</th>
-                            @if($req->nis) <th>NIS</th> @endif
-                            @if($req->fullname_sis) <th>Nama Siswa</th> @endif
-                            @if($req->old) <th>Tanggal Lahir</th> @endif 
-                            @if($req->adress) <th>Alamat</th> @endif
-                            @if($req->no_hp) <th>No HP</th> @endif
-                            @if($req->fullname_par) <th>Orang Tua</th> @endif
-                            <th class="text-center" width="10%"></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse($students as $index => $row)
-                            <tr>
-                                <td class="text-center">{{ $students->firstItem() + $index }}</td>
-                                @if($req->nis) <td>{{ $row->nis ?? '-' }}</td> @endif
-                                @if($req->fullname_sis) <td class="fw-bold">{{ $row->fullname }}</td> @endif
-                                @if($req->old) <td>{{ $row->dateofbirth ? date('d-m-Y', strtotime($row->dateofbirth)) : '-' }}</td> @endif
-                                @if($req->adress) <td>{{ \Illuminate\Support\Str::limit($row->full_address, 40) }}</td> @endif
-                                @if($req->no_hp) <td>{{ $row->mobile_phone ?? '-' }}</td> @endif
-                                @if($req->fullname_par) <td>{{ $row->father_name ?? '-' }}</td> @endif
-                                <td class="text-center">
-                                    <a href="{{ route('school.report.detail', $row->user_id) }}" target="_blank" class="btn btn-sm btn-info text-white" title="Lihat Report Siswa">
-                                        <i class="bi bi-file-earmark-person"></i> Report
-                                    </a>
-                                </td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="10" class="text-center py-5 text-muted">
-                                    <i class="bi bi-folder-x fs-2 d-block mb-2"></i>
-                                    Data tidak ditemukan.
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
-            </div>
-            
-            {{-- PAGINATION NORMAL (Tanpa CSS Custom) --}}
-            <div class="p-3 d-flex justify-content-end">
-                {{ $students->links() }}
+        {{-- AREA TABEL KUSUS DIKASI ANIMASI LOADING DI TENGAH --}}
+        <div class="card-body p-0 position-relative" id="table-wrapper" style="min-height: 300px;">
+            <div class="table-loading-overlay">
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;">
+                        <span class="visually-hidden">Memuat data...</span>
+                    </div>
+                    <div class="fw-bold mt-2 text-primary">Memuat Data Siswa...</div>
+                </div>
             </div>
         </div>
     </div>
 @endsection
+
+@push('scripts')
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const tableWrapper = document.getElementById('table-wrapper');
+        const filterForm = document.getElementById('filter-form');
+        const searchInput = document.getElementById('search-input');
+        const btnSearch = document.getElementById('btn-search');
+        const perPageSelect = document.getElementById('per_page');
+
+        // FUNGSI UNTUK MENGAMBIL DATA VIA AJAX DENGAN ANIMASI LOADING DI TENGAH TABEL
+        function loadTableData(url = null) {
+            tableWrapper.innerHTML = `
+                <div class="table-loading-overlay">
+                    <div class="text-center py-5">
+                        <div class="spinner-border text-primary" role="status" style="width: 3rem; height: 3rem;">
+                            <span class="visually-hidden">Memuat data...</span>
+                        </div>
+                        <div class="fw-bold mt-2 text-primary">Memuat Data Siswa...</div>
+                    </div>
+                </div>
+            `;
+
+            if (!url) {
+                const formData = new FormData(filterForm);
+                const params = new URLSearchParams(formData);
+                
+                if (searchInput.value) {
+                    params.append('search', searchInput.value);
+                }
+                if (perPageSelect.value) {
+                    params.append('per_page', perPageSelect.value);
+                }
+                
+                url = `{{ route('school.report.index') }}?${params.toString()}`;
+            }
+
+            fetch(url, {
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            })
+            .then(response => response.text())
+            .then(html => {
+                tableWrapper.innerHTML = html;
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                tableWrapper.innerHTML = '<div class="p-4 text-center text-danger">Gagal memuat data. Silakan coba lagi.</div>';
+            });
+        }
+
+        // Jalankan AJAX loading data pertama kali
+        loadTableData();
+
+        // Event listener Form Filter
+        filterForm.addEventListener('submit', function (e) {
+            if (e.submitter && e.submitter.getAttribute('formtarget') === '_blank') {
+                return;
+            }
+            e.preventDefault();
+            loadTableData();
+        });
+
+        // Event listener Pencarian & Per Page
+        btnSearch.addEventListener('click', () => loadTableData());
+        searchInput.addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                loadTableData();
+            }
+        });
+        perPageSelect.addEventListener('change', () => loadTableData());
+
+        // Event listener Paginasi
+        tableWrapper.addEventListener('click', function (e) {
+            const paginationLink = e.target.closest('.pagination a');
+            if (paginationLink) {
+                e.preventDefault();
+                loadTableData(paginationLink.href);
+            }
+        });
+    });
+</script>
+@endpush

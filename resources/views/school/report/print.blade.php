@@ -199,8 +199,8 @@
         </table>
 
         <div style="margin-top: 30px; font-size: 10px; color: #555; text-align: right; border-top: 1px dashed #ccc; padding-top: 5px;">
-            Dicetak oleh: {{ auth()->user()->fullname ?? 'Admin' }} | 
-            Tanggal: {{ date('d F Y, H:i') }} WIB
+            Dicetak oleh: {{ Auth::user()->fullname ?? session('fullname') ?? session('user_name') ?? 'Petugas' }} | 
+            Tanggal: {{ \Carbon\Carbon::now('Asia/Jakarta')->translatedFormat('d F Y, H:i') }} WIB
         </div>
 
     </div>
