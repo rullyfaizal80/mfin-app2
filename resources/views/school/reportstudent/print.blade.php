@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <title>Laporan Data Siswa</title>
     <style>
-        /* --- STANDARD DEFAULT PRINT STYLE --- */
         body { 
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background: #f4f6f9; 
@@ -50,7 +49,6 @@
         .no-wrap { white-space: nowrap; }
         
         /* PRINT BTN */
-        /* Tombol Print */
         .no-print { 
             text-align: right; margin-bottom: 20px; 
             width: 210mm; margin-left: auto; margin-right: auto; 
@@ -85,17 +83,23 @@
                     <td class="label">Sekolah</td>
                     <td>: <strong>{{ $filterTitle }}</strong></td>
                     <td class="label" style="text-align: right;">Total Data : </td>
-                    <td width="30" style="text-align: right;"><strong>{{ count($students) }}</strong></td>
+                    <td width="40" style="text-align: right;"><strong>{{ count($students) }}</strong></td>
                 </tr>
+                @if($req->anyFilled(['snis', 'snama', 'sortu', 'salamat']))
                 <tr>
                     <td class="label">Filter Lain</td>
                     <td colspan="3">: 
-                        @if($req->snis) NIS: {{ $req->snis }}, @endif
-                        @if($req->snama) Nama: {{ $req->snama }}, @endif
-                        @if($req->sortu) Ortu: {{ $req->sortu }}, @endif
-                        @if($req->salamat) Alamat: {{ $req->salamat }} @endif
+                        @php
+                            $otherFilters = [];
+                            if($req->snis) $otherFilters[] = "NIS: " . $req->snis;
+                            if($req->snama) $otherFilters[] = "Nama: " . $req->snama;
+                            if($req->sortu) $otherFilters[] = "Ortu: " . $req->sortu;
+                            if($req->salamat) $otherFilters[] = "Alamat: " . $req->salamat;
+                        @endphp
+                        {{ implode(', ', $otherFilters) }}
                     </td>
                 </tr>
+                @endif
             </table>
         </div>
 
@@ -105,17 +109,21 @@
                     <th width="5%">No</th>
                     <th>NIS</th>
                     <th>Nama Siswa</th>
+                    <th>Tgl Lahir</th>
                     <th>Kelas</th>
                     <th>Nama Orang Tua</th>
                     <th>Alamat</th>
                 </tr>
             </thead>
             <tbody>
-                @foreach($students as $index => $row)
+                @forelse($students as $index => $row)
                     <tr>
                         <td class="text-center">{{ $index + 1 }}</td>
                         <td class="text-center no-wrap">{{ $row->nis ?? '-' }}</td>
                         <td><span class="fw-bold">{{ $row->fullname }}</span></td>
+                        <td class="text-center no-wrap">
+                            {{ $row->dateofbirth ? date('d M Y', strtotime($row->dateofbirth)) : '-' }}
+                        </td>
                         <td>{{ $row->class_name ?? '-' }}</td>
                         <td>
                             <div style="font-size: 10px;">
@@ -123,22 +131,20 @@
                                 I: {{ $row->mother_name ?? '-' }}
                             </div>
                         </td>
-                        <td>{{ $row->street ?? '-' }} {{ $row->city }}</td>
+                        <td>{{ $row->full_address ?: '-' }}</td>
                     </tr>
-                @endforeach
-
-                @if(count($students) == 0)
+                @empty
                     <tr>
-                        <td colspan="6" class="text-center" style="padding: 20px; color: #999;">
+                        <td colspan="7" class="text-center" style="padding: 20px; color: #999;">
                             Tidak ada data siswa ditemukan.
                         </td>
                     </tr>
-                @endif
+                @endforelse
             </tbody>
         </table>
 
         <div style="margin-top: 30px; font-size: 10px; color: #555; text-align: right; border-top: 1px dashed #ccc; padding-top: 5px;">
-            Dicetak oleh: {{ auth()->user()->fullname ?? 'Admin' }} | 
+            Dicetak oleh: {{ Auth::user()->fullname ?? session('fullname') ?? session('user_name') ?? 'Petugas' }} | 
             Tanggal: {{ \Carbon\Carbon::now('Asia/Jakarta')->translatedFormat('d F Y, H:i') }} WIB
         </div>
 
