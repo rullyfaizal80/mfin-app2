@@ -7,7 +7,7 @@
         <h1 class="h2">Daftar Tahun Ajaran</h1>
     </div>
 
-    {{-- Container untuk Notifikasi --}}
+    {{-- Container untuk Notifikasi Flash Message --}}
     <div>
         @if (session('success'))
             <div class="alert alert-success alert-dismissible fade show" role="alert">
@@ -34,14 +34,15 @@
         @endif
     </div>
     
-    {{-- [PERUBAHAN] Tata Letak Grid Berdampingan --}}
+    {{-- Tata Letak Grid Berdampingan --}}
     <div class="row">
 
         {{-- Kolom Kiri (Lebar 3/4): List Data --}}
         <div class="col-lg-9 mb-4">
             <div class="card">
+                {{-- REVISI: Action form selalu mengarah ke route cyear.index --}}
                 <div class="card-header bg-body-tertiary">
-                    <form id="filter-form" action="{{ $data_form->id ? route('cyear.edit', $data_form->id) : route('cyear.index') }}" method="GET">
+                    <form id="filter-form" action="{{ route('cyear.index') }}" method="GET">
                         <div class="input-group input-group-sm" style="max-width: 300px;">
                             <input type="text" id="search-input" class="form-control" name="search" placeholder="Cari berdasarkan Tahun Ajaran..." value="{{ $searchTerm ?? '' }}">
                             <span class="input-group-text"><i class="bi bi-search"></i></span>
@@ -72,7 +73,6 @@
                             @method('PUT')
                         @endif
                         
-                        {{-- [PERBAIKAN] Layout form diubah jadi 1 kolom agar muat --}}
                         <div class="row g-3">
                             <div class="col-12">
                                 <label for="title" class="form-label">Tahun Ajaran *</label>
@@ -118,7 +118,7 @@
 @endsection
 
 @push('scripts')
-{{-- Script untuk live search (Tidak berubah) --}}
+{{-- REVISI: Script Live Search AJAX & Handling Pagination --}}
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         const tableContainer = document.getElementById('table-container');
@@ -142,13 +142,6 @@
                 const params = new URLSearchParams(new FormData(form));
                 const baseUrl = "{{ route('cyear.index') }}";
                 const url = `${baseUrl}?${params.toString()}`;
-                
-                if (form.action.includes('/edit')) {
-                    const editUrl = form.action.split('?')[0];
-                    window.history.pushState({ path: url }, '', `${editUrl}?${params.toString()}`);
-                } else {
-                    window.history.pushState({ path: url }, '', url);
-                }
 
                 fetchTableData(url);
             }, 500);
