@@ -132,11 +132,17 @@ Route::middleware(['custom.auth'])->group(function () {
     Route::put('/master/ctype/{id}', [CtypeController::class, 'update'])->name('ctype.update');
     Route::delete('/master/ctype/{id}', [CtypeController::class, 'destroy'])->name('ctype.destroy');
 
-    Route::get('/master/cschool', [CschoolController::class, 'index'])->name('cschool.index');
-    Route::post('/master/cschool', [CschoolController::class, 'store'])->name('cschool.store');
-    Route::get('/master/cschool/{id}/edit', [CschoolController::class, 'edit'])->name('cschool.edit');
-    Route::put('/master/cschool/{id}', [CschoolController::class, 'update'])->name('cschool.update');
-    Route::delete('/master/cschool/{id}', [CschoolController::class, 'destroy'])->name('cschool.destroy');
+    Route::prefix('master')->group(function () {
+    // Rute Live Search Kepala Sekolah (AJAX) - WAJIB DIATAS {id}
+    Route::get('/cschool/search-headmaster', [CschoolController::class, 'ajaxSearchHeadmaster'])->name('cschool.search_headmaster');
+    // Rute Standard CRUD Cschool
+    Route::get('/cschool', [CschoolController::class, 'index'])->name('cschool.index');
+    Route::post('/cschool', [CschoolController::class, 'store'])->name('cschool.store');
+    Route::get('/cschool/{id}/edit', [CschoolController::class, 'edit'])->name('cschool.edit');
+    Route::put('/cschool/{id}', [CschoolController::class, 'update'])->name('cschool.update');
+    Route::delete('/cschool/{id}', [CschoolController::class, 'destroy'])->name('cschool.destroy');
+});
+    
 
     Route::get('/sclass/class_list', [ClassListController::class, 'index'])->name('class_list.index');
     Route::get('/sclass/class_list/create', [ClassListController::class, 'create'])->name('class_list.create');

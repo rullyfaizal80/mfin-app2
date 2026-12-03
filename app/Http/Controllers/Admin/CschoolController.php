@@ -167,4 +167,24 @@ class CschoolController extends Controller
             return redirect()->route('cschool.index')->with('error', 'Gagal menghapus data: ' . $e->getMessage());
         }
     }
+
+    /**
+ * [AJAX] Pencarian User untuk Kepala Sekolah
+ */
+public function ajaxSearchHeadmaster(Request $request)
+{
+    $search = $request->query('q');
+
+    if (!$search) {
+        return response()->json([]);
+    }
+
+    $users = DB::table('sis_user')
+        ->where('fullname', 'like', '%' . $search . '%')
+        ->limit(10)
+        ->select('id', 'fullname')
+        ->get();
+
+    return response()->json($users);
+}
 }
