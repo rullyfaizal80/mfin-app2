@@ -34,14 +34,15 @@
         @endif
     </div>
     
-    {{-- Tata Letak Grid Berdampingan (3/4 Kiri, 1/4 Kanan) --}}
+    {{-- Tata Letak Grid Berdampingan --}}
     <div class="row">
 
         {{-- Kolom Kiri (Lebar 3/4): List Data --}}
         <div class="col-lg-9 mb-4">
             <div class="card">
+                {{-- REVISI: Action form selalu mengarah ke route cgroup.index --}}
                 <div class="card-header bg-body-tertiary">
-                    <form id="filter-form" action="{{ $data_form->id ? route('cgroup.edit', $data_form->id) : route('cgroup.index') }}" method="GET">
+                    <form id="filter-form" action="{{ route('cgroup.index') }}" method="GET">
                         <div class="input-group input-group-sm" style="max-width: 300px;">
                             <input type="text" id="search-input" class="form-control" name="search" placeholder="Filter Grup..." value="{{ $searchTerm ?? '' }}">
                             <span class="input-group-text"><i class="bi bi-search"></i></span>
@@ -98,7 +99,7 @@
 @endsection
 
 @push('scripts')
-{{-- Script untuk live search/pagination --}}
+{{-- REVISI: Script Live Search AJAX & Handling Pagination --}}
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         const tableContainer = document.getElementById('table-container');
@@ -122,13 +123,6 @@
                 const params = new URLSearchParams(new FormData(form));
                 const baseUrl = "{{ route('cgroup.index') }}";
                 const url = `${baseUrl}?${params.toString()}`;
-                
-                if (form.action.includes('/edit')) {
-                    const editUrl = form.action.split('?')[0];
-                    window.history.pushState({ path: url }, '', `${editUrl}?${params.toString()}`);
-                } else {
-                    window.history.pushState({ path: url }, '', url);
-                }
 
                 fetchTableData(url);
             }, 500);
