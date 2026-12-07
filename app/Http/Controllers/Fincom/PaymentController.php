@@ -445,29 +445,61 @@ class PaymentController extends Controller
 
     public function ajaxGetNis(Request $request)
     {
-        $nis = $request->input('nis');
-        
-        $users = DB::table('sis_v_classuser')
-            ->where('nis', 'like', "%$nis%")
-            ->orWhere('fullname', 'like', "%$nis%")
-            ->limit(20)
+        $nis = trim($request->input('nis', ''));
+        if ($nis === '') {
+            return '<strong style="padding:8px 12px; display:block;" class="text-muted">Ketik NIS atau Nama siswa...</strong>';
+        }
+
+        // Subquery 1 kelas REGULER terakhir per siswa (mengabaikan kelas Jemputan/Katering)
+        $latestRegulerClassSub = DB::table('sis_class_user as cu_sub')
+            ->join('sis_class_list as cl_sub', 'cu_sub.class_list_id', '=', 'cl_sub.id')
+            ->join('sis_ctype as ct_sub', 'cl_sub.ctype_id', '=', 'ct_sub.id')
+            ->where('ct_sub.title', 'REGULER')
+            ->select('cu_sub.user_id', DB::raw('MAX(cu_sub.id) as latest_cu_id'))
+            ->groupBy('cu_sub.user_id');
+
+        $users = DB::table('sis_user as u')
+            ->leftJoin('sis_student as s', 'u.id', '=', 's.id')
+            ->leftJoinSub($latestRegulerClassSub, 'lcu', function ($join) {
+                $join->on('u.id', '=', 'lcu.user_id');
+            })
+            ->leftJoin('sis_class_user as cu', 'lcu.latest_cu_id', '=', 'cu.id')
+            ->leftJoin('sis_class_list as cl', 'cu.class_list_id', '=', 'cl.id')
+            ->select(
+                'u.id as user_id',
+                'u.fullname',
+                's.nis',
+                'cl.title as class_title'
+            )
+            ->where(function ($q) {
+                $q->where('u.is_student', 'yes')
+                  ->orWhereNotNull('s.id');
+            })
+            ->where(function ($q) use ($nis) {
+                $q->where('s.nis', 'like', "%{$nis}%")
+                  ->orWhere('u.fullname', 'like', "%{$nis}%");
+            })
+            ->orderBy('u.fullname', 'asc')
+            ->limit(30)
             ->get();
 
         if ($users->isEmpty()) {
-            return '<strong style="padding:6px;">No Data</strong>';
+            return '<strong style="padding:8px 12px; display:block;" class="text-muted">No Data</strong>';
         }
 
         $html = '';
         foreach ($users as $user) {
-            $html .= '<div class="res-fnis-item" data-user_id="'.$user->user_id.'" data-user_name="'.$user->fullname.'" data-user_nis="'.$user->nis.'">';
-            $html .= sprintf("%s - %s - %s", $user->fullname, $user->class_title, $user->nis);
+            $kelas  = $user->class_title ?: '-';
+            $nisStr = $user->nis ?: '-';
+            $html .= '<div class="res-fnis-item" data-user_id="'.$user->user_id.'" data-user_name="'.e($user->fullname).'" data-user_nis="'.e($nisStr).'">';
+            $html .= sprintf("%s - %s - %s", e($user->fullname), e($kelas), e($nisStr));
             $html .= '</div>';
         }
 
         return $html;
     }
 
-   public function ajaxGetUserPayId($idj)
+    public function ajaxGetUserPayId($idj)
     {
         if ($idj <= 0) return '';
 
@@ -477,11 +509,13 @@ class PaymentController extends Controller
             ->where('tstat', 'unpaid')
             ->pluck('payitem_id');
 
-        // 2. Ambil data dropdown secara mandiri
+        // 2. Ambil data dropdown secara mandiri (khusus 'tuition', kecualikan 'saving' / TABUNGAN)
         $payitems = DB::table('sis_userpayitem as up')
             ->join('sis_payitem as p', 'up.payitem_id', '=', 'p.id')
             ->where('up.user_id', $idj)
             ->where('up.pay_repeat', 'occasionally')
+            ->where('p.payitem_type', 'tuition')
+            ->where('p.title', 'not like', '%tabungan%')
             ->whereIn('up.payitem_id', $unpaidIds)
             ->select('p.id as payitem_id', 'p.title', 'p.note')
             ->get();
@@ -508,7 +542,7 @@ class PaymentController extends Controller
         return response()->json($row ?: []);
     }
 
-   public function ajaxListPayment($iduser)
+    public function ajaxListPayment($iduser)
     {
         // 1. Load setting tagihan siswa ke memori (Menghindari Full Table Scan akibat tidak ada index)
         $userPayItems = DB::table('sis_userpayitem')
@@ -516,8 +550,11 @@ class PaymentController extends Controller
             ->get()
             ->keyBy('payitem_id');
 
-        // 2. Ambil referensi master nama tagihan
-        $payItemsMaster = DB::table('sis_payitem')->get()->keyBy('id');
+        // 2. Ambil referensi master nama tagihan (khusus 'tuition', kecualikan 'saving' / TABUNGAN)
+        $payItemsMaster = DB::table('sis_payitem')
+            ->where('payitem_type', 'tuition')
+            ->get()
+            ->keyBy('id');
 
         // 3. Query Agregasi Murni (Hanya query ke 1 tabel yang punya Index)
         $receivables = DB::table('sis_receivable')
@@ -540,13 +577,19 @@ class PaymentController extends Controller
 
         $a = 0;
         foreach ($receivables as $l) {
-            // Filter: Abaikan jika pay_repeat = occasionally
+            // Filter 1: Abaikan jika bukan tagihan sekolah (misal: TABUNGAN / payitem_type = 'saving')
+            $payItem = $payItemsMaster->get($l->payitem_id);
+            if (!$payItem || stripos($payItem->title, 'tabungan') !== false) {
+                continue;
+            }
+
+            // Filter 2: Abaikan jika pay_repeat = occasionally
             $up = $userPayItems->get($l->payitem_id);
             if ($up && $up->pay_repeat == 'occasionally') {
                 continue; 
             }
 
-            $title = $payItemsMaster->has($l->payitem_id) ? $payItemsMaster->get($l->payitem_id)->title : 'Unknown';
+            $title = $payItem->title;
             $tgl = date('d M Y', strtotime($l->tdate));
             
             $html .= "<tr>";
