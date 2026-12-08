@@ -77,6 +77,13 @@
         </div>
     @endif
 
+    {{-- Wadah notifikasi validasi klien (pengganti alert browser) --}}
+    <div id="client-alert-box" class="alert alert-warning alert-dismissible fade show shadow-sm d-none" role="alert">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        <span id="client-alert-text"></span>
+        <button type="button" class="btn-close" aria-label="Tutup" onclick="$('#client-alert-box').addClass('d-none')"></button>
+    </div>
+
     <div class="row">
         {{-- BAGIAN ATAS: INFORMASI TRANSAKSI --}}
         <div class="col-12 mb-4">
@@ -213,14 +220,64 @@
             {{-- TOMBOL AKSI DI BAWAH --}}
             <div class="text-end mt-3">
                 @if(isset($payment))
-                    <button type="submit" name="action" value="delete" class="btn btn-danger px-4" onclick="return confirm('Yakin ingin menghapus seluruh data transaksi ini beserta jurnalnya?')">Hapus</button>
+                    <button type="button" id="btn-open-delete-modal" class="btn btn-danger px-4">
+                        <i class="bi bi-trash me-1"></i> Hapus
+                    </button>
                 @endif
-                <button type="submit" name="action" value="save" class="btn btn-success px-4" onclick="return confirm('Pastikan Nominal dan Tunai/Non-Tunai sudah sesuai. Simpan?')">Simpan</button>
-                <button type="submit" name="action" value="save_print" class="btn btn-info text-white px-4">Simpan & Print</button>
+                <button type="button" id="btn-open-save-modal" class="btn btn-success px-4">
+                    <i class="bi bi-check-circle me-1"></i> Simpan
+                </button>
+                <button type="button" id="btn-open-print-modal" class="btn btn-info text-white px-4">
+                    <i class="bi bi-printer me-1"></i> Simpan &amp; Print
+                </button>
             </div>
         </div>
     </div>
 </form>
+
+{{-- MODAL KONFIRMASI TRANSAKSI (PENGGANTI ALERT / CONFIRM BROWSER) --}}
+<div class="modal fade" id="confirmActionModal" tabindex="-1" aria-labelledby="confirmActionModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-primary text-white" id="modal-header-bar">
+                <h5 class="modal-title fw-bold" id="confirmActionModalLabel">
+                    <i class="bi bi-shield-check me-2"></i>Konfirmasi Pembayaran
+                </h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-3" id="modal-description">
+                    Pastikan <strong>Nominal</strong> dan status <strong>Tunai / Non-Tunai</strong> sudah sesuai sebelum menyimpan transaksi:
+                </p>
+                <div class="bg-light rounded p-3 border small">
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">Siswa:</span>
+                        <span class="fw-bold text-end" id="modal-student-name">-</span>
+                    </div>
+                    <div class="d-flex justify-content-between mb-1">
+                        <span class="text-muted">Referensi:</span>
+                        <span class="fw-semibold" id="modal-ref-no">-</span>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted">Keterangan:</span>
+                        <span class="fw-semibold text-end" id="modal-note">-</span>
+                    </div>
+                    <hr class="my-2">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <span class="fw-bold text-dark">Total Pembayaran:</span>
+                        <span class="fs-5 fw-bold text-primary" id="modal-payvalue">Rp 0</span>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-secondary px-3" data-bs-dismiss="modal">Batal</button>
+                <button type="button" id="btn-confirm-submit" class="btn btn-success px-4">
+                    <i class="bi bi-check-lg me-1"></i> Ya, Simpan
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script>
@@ -233,6 +290,92 @@ $(document).ready(function() {
     var isi  = $("#user_id").val();
     let searchTimer = null;
     let currentRequest = null;
+    let pendingAction = "save";
+
+    const actionModalEl = document.getElementById('confirmActionModal');
+    const actionModal   = window.bootstrap ? new bootstrap.Modal(actionModalEl) : null;
+
+    function showClientWarning(message) {
+        $("#client-alert-text").text(message);
+        $("#client-alert-box").removeClass("d-none");
+        $("html, body").animate({ scrollTop: 0 }, 200);
+    }
+
+    function submitFormWithAction(actionType) {
+        $("#form-payment").find('input[name="action"]').remove();
+        $('<input>').attr({ type: 'hidden', name: 'action', value: actionType }).appendTo('#form-payment');
+        $("#form-payment")[0].submit();
+    }
+
+    function openConfirmModal(actionType) {
+        var userId = $("#user_id").val();
+        if (!userId || parseInt(userId) <= 0) {
+            showClientWarning("Silakan pilih nama siswa terlebih dahulu sebelum menyimpan pembayaran.");
+            $("#fnis").focus();
+            return;
+        }
+
+        $("#client-alert-box").addClass("d-none");
+        pendingAction = actionType;
+
+        var studentText = $("#student_name").text().trim() || $("#fnis").val().trim() || "-";
+        var refNoText   = $("#ref_no").val().trim() || "-";
+        var noteText    = $("#note").val().trim() || "-";
+        var payValText  = $("#payvalue").val().trim() || "0";
+
+        $("#modal-student-name").text(studentText);
+        $("#modal-ref-no").text(refNoText);
+        $("#modal-note").text(noteText);
+        $("#modal-payvalue").text("Rp " + payValText);
+
+        var headerBar  = $("#modal-header-bar");
+        var modalTitle = $("#confirmActionModalLabel");
+        var modalDesc  = $("#modal-description");
+        var submitBtn  = $("#btn-confirm-submit");
+
+        headerBar.removeClass("bg-primary bg-danger");
+        submitBtn.removeClass("btn-success btn-info btn-danger text-white");
+
+        if (actionType === "delete") {
+            headerBar.addClass("bg-danger");
+            modalTitle.html('<i class="bi bi-exclamation-octagon me-2"></i>Konfirmasi Hapus Transaksi');
+            modalDesc.html('Yakin ingin <strong>menghapus seluruh data transaksi</strong> ini beserta jurnal akuntansinya? Tindakan ini tidak dapat dibatalkan.');
+            submitBtn.addClass("btn-danger").html('<i class="bi bi-trash me-1"></i> Ya, Hapus');
+        } else if (actionType === "save_print") {
+            headerBar.addClass("bg-primary");
+            modalTitle.html('<i class="bi bi-printer me-2"></i>Konfirmasi Simpan &amp; Cetak');
+            modalDesc.html('Pastikan <strong>Nominal</strong> dan status <strong>Tunai / Non-Tunai</strong> sudah sesuai sebelum menyimpan dan mencetak kuitansi:');
+            submitBtn.addClass("btn-info text-white").html('<i class="bi bi-printer me-1"></i> Ya, Simpan &amp; Print');
+        } else {
+            headerBar.addClass("bg-primary");
+            modalTitle.html('<i class="bi bi-shield-check me-2"></i>Konfirmasi Pembayaran');
+            modalDesc.html('Pastikan <strong>Nominal</strong> dan status <strong>Tunai / Non-Tunai</strong> sudah sesuai sebelum menyimpan transaksi:');
+            submitBtn.addClass("btn-success").html('<i class="bi bi-check-lg me-1"></i> Ya, Simpan');
+        }
+
+        if (actionModal) {
+            actionModal.show();
+        } else {
+            submitFormWithAction(pendingAction);
+        }
+    }
+
+    $("#btn-open-save-modal").on("click", function() {
+        openConfirmModal("save");
+    });
+
+    $("#btn-open-print-modal").on("click", function() {
+        openConfirmModal("save_print");
+    });
+
+    $("#btn-open-delete-modal").on("click", function() {
+        openConfirmModal("delete");
+    });
+
+    $("#btn-confirm-submit").on("click", function() {
+        $(this).prop("disabled", true);
+        submitFormWithAction(pendingAction);
+    });
 
     if (isi > 0) {
         if (stat === "edit") {
@@ -311,6 +454,7 @@ $(document).ready(function() {
         var user_name = $(this).attr('data-user_name');
         var nis       = $(this).attr('data-user_nis');
 
+        $("#client-alert-box").addClass("d-none");
         $("#payvalue").val("0");
         loadUserPayItems(user_id);
         loadListPayment(user_id);
@@ -381,7 +525,8 @@ $(document).ready(function() {
     $("#add").click(function() {
         var uid = $("#user_id").val();
         if (!uid || uid <= 0) {
-            alert("Pilih siswa terlebih dahulu!");
+            showClientWarning("Pilih siswa terlebih dahulu sebelum menambahkan item pembayaran!");
+            $("#fnis").focus();
             return;
         }
 
@@ -394,9 +539,12 @@ $(document).ready(function() {
         var tdateBill       = $("#tdate").val();
 
         if (!masterPayitemId || masterPayitemId <= 0 || nominal <= 0) {
-            alert("Pilih jenis pembayaran dan pastikan nilai lebih dari 0.");
+            showClientWarning("Pilih jenis pembayaran manual dan pastikan nilai lebih dari Rp 0.");
+            $("#userpayitem_id").focus();
             return;
         }
+
+        $("#client-alert-box").addClass("d-none");
 
         if ($("#list-payment table").length === 0) {
             $("#list-payment").html(`

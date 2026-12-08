@@ -55,24 +55,7 @@ class PaymentController extends Controller
      */
     public function create()
     {
-        // Preview Generate Ref No untuk tampilan (akan digenerate ulang saat disave agar tidak bentrok)
-        $lastRecord = DB::table('sis_treceivable')
-            ->where('ref_no', 'like', 'PYM/%')
-            ->orderBy('id', 'desc')
-            ->first();
-        
-        $nextSeqNum = 1;
-        if ($lastRecord && !empty($lastRecord->ref_no)) {
-            $parts = explode('/', $lastRecord->ref_no);
-            $lastStringNumber = end($parts); 
-            if (is_numeric($lastStringNumber)) {
-                $nextSeqNum = (int) $lastStringNumber + 1;
-            }
-        }
-
-        $nextSeqFormatted = str_pad($nextSeqNum, 6, '0', STR_PAD_LEFT);
-        $refno = "PYM/" . date('Y') . "/" . date('M') . "/" . date('d') . "/" . $nextSeqFormatted;
-        
+        $refno = $this->generateNextRefNo();
         return view('fincom.payment.form', compact('refno'));
     }
 
@@ -82,82 +65,53 @@ class PaymentController extends Controller
     public function store(Request $request)
     {
         $request->validate([
-            'user_id' => 'required|integer',
+            'user_id' => 'required|integer|min:1',
             'tdate'   => 'required|date',
         ], [
             'user_id.required' => 'Nama Siswa belum dipilih!',
             'user_id.integer'  => 'Pilih nama siswa dari daftar pencarian yang muncul.',
+            'user_id.min'      => 'Pilih nama siswa dari daftar pencarian yang muncul.',
         ]);
 
-        $userId = $request->input('user_id');
-        $tdate = $request->input('tdate');
-        $payvalue = (float) str_replace('.', '', $request->input('payvalue', 0));
-        $note = $request->input('note') ?? '';
+        $userId    = (int) $request->input('user_id');
+        $tdate     = $request->input('tdate');
+        $note      = $request->input('note') ?? '';
+        $cashierId = $this->getActiveCashierId();
 
         DB::beginTransaction();
         try {
-            // 1. Generate Ref No Pembayaran (PYM)
-            $lastRecord = DB::table('sis_treceivable')
-                ->where('ref_no', 'like', 'PYM/%')
-                ->orderBy('id', 'desc')
-                ->lockForUpdate()
-                ->first();
+            // 1. Generate Ref No Pembayaran (PYM) secara aman
+            $refNo = $this->generateNextRefNo(true);
 
-            $nextSeqNum = 1;
-            if ($lastRecord && !empty($lastRecord->ref_no)) {
-                $parts = explode('/', $lastRecord->ref_no);
-                $lastStringNumber = end($parts); 
-                if (is_numeric($lastStringNumber)) {
-                    $nextSeqNum = (int) $lastStringNumber + 1;
-                }
-            }
-
-            $nextSeqFormatted = str_pad($nextSeqNum, 6, '0', STR_PAD_LEFT);
-            $refNo = "PYM/" . date('Y') . "/" . date('M') . "/" . date('d') . "/" . $nextSeqFormatted;
-
-            // 2. MENGGANTIKAN LIBPAYITEM: Buat Header Jurnal Transaksi di sis_trans
-            $tid = DB::table('sis_trans')->insertGetId([
-                'user_id'   => $userId,
-                'ttype'     => 'CR', // CR = Cash Receipt (Penerimaan Kas)
-                'ref_no'    => $refNo,
-                'tdate'     => $tdate,
-                'tvalue'    => $payvalue,
-                'note'      => $note,
-                'is_posted' => 'yes',
-                'cdate'     => now(),
-                'mdate'     => now(),
-                'mdate_by'  => Auth::id() ?? 1,
-                'ucode'     => mt_rand(100000, 999999) . date('YmdHis'),
-            ]);
-
-            // 3. Insert Header Pembayaran (sis_treceivable) dengan mengaitkan $tid
+            // 2. Insert Header Pembayaran (sis_treceivable)
             $trId = DB::table('sis_treceivable')->insertGetId([
                 'user_id'   => $userId,
                 'ref_no'    => $refNo,
                 'tdate'     => $tdate,
-                'tvalue'    => $payvalue,
+                'tvalue'    => 0,
                 'note'      => $note,
                 'is_posted' => 'yes',
                 'cdate'     => now(),
                 'mdate'     => now(),
-                'mdate_by'  => Auth::id() ?? 1,
+                'mdate_by'  => $cashierId,
                 'ttype'     => 'tuition_payment',
-                'tid'       => $tid, // TID terisi sesuai data sis_trans
+                'tid'       => 0,
                 'ucode'     => mt_rand(100000, 999999) . date('YmdHis'),
             ]);
 
-            // 4. Insert Detail Pembayaran & Jurnal Buku Besar (sis_ledger)
+            // 3. Insert Detail Pembayaran dari Checkbox Tagihan & Tambahan Manual
             $inputs = $request->all();
             foreach ($inputs as $key => $value) {
                 if (str_starts_with($key, 'cheked_')) {
                     $n = str_replace('cheked_', '', $key);
                     
-                    $payitemId = $inputs["userpayitem_id_$n"] ?? 0;
-                    $nominal = (float) str_replace('.', '', $inputs["tvaluee_$n"] ?? 0);
+                    $payitemId        = (int) ($inputs["userpayitem_id_$n"] ?? 0);
+                    $nominal          = (float) str_replace('.', '', $inputs["tvaluee_$n"] ?? 0);
                     $originalBillDate = $inputs["tdatee_$n"] ?? $tdate; 
+                    $itemNote         = $inputs["tnotee_$n"] ?? '';
+                    $isCash           = isset($inputs["is_cash_$n"]) ? 'yes' : 'no';
                     
-                    if ($nominal > 0) {
-                        // A. Masukkan ke rincian tagihan lunas (sis_receivable)
+                    if ($payitemId > 0 && $nominal > 0) {
                         DB::table('sis_receivable')->insert([
                             'treceivable_id' => $trId,
                             'user_id'        => $userId,
@@ -166,55 +120,33 @@ class PaymentController extends Controller
                             'payitem_id'     => $payitemId,
                             'payfor'         => $originalBillDate, 
                             'credit'         => $nominal,
-                            'note'           => $inputs["tnotee_$n"] ?? '',
+                            'note'           => $itemNote,
                             'cdate'          => now(),
                             'mdate'          => now(),
-                            'mdate_by'       => Auth::id() ?? 1,
+                            'mdate_by'       => $cashierId,
                             'tstat'          => 'paid',
-                            'is_cash'        => isset($inputs["is_cash_$n"]) ? 'yes' : 'no',
-                            'tid'            => 0, // di detail biasanya tetap 0, acuan utama di treceivable
+                            'is_cash'        => $isCash,
+                            'tid'            => 0,
                             'debit'          => 0, 
                         ]);
 
-                        // B. MENGGANTIKAN LIBPAYITEM: Inject Jurnal ke Buku Besar (sis_ledger)
-                        $payitemMaster = DB::table('sis_payitem')->where('id', $payitemId)->first();
-                        
-                        if ($payitemMaster) {
-                            // JURNAL DEBIT: KAS BERTAMBAH
-                            if ($payitemMaster->coa_cash > 0) {
-                                DB::table('sis_ledger')->insert([
-                                    'tdate'      => $tdate,
-                                    'coa_code'   => $payitemMaster->coa_cash,
-                                    'ttype'      => 'CR',
-                                    'ref_no'     => $refNo,
-                                    'note'       => 'Penerimaan: ' . $payitemMaster->title . ' ' . $note,
-                                    'tid'        => $tid,
-                                    'is_posted'  => 'yes',
-                                    'debit'      => $nominal,
-                                    'credit'     => 0,
-                                    'payitem_id' => $payitemId,
+                        // Jika berasal dari tagihan insidentil (occasionally) yang unpaid, tandai paid
+                        $unpaidReceivId = (int) ($inputs["unpaid_receiv_id_$n"] ?? 0);
+                        if ($unpaidReceivId > 0) {
+                            DB::table('sis_receivable')
+                                ->where('id', $unpaidReceivId)
+                                ->update([
+                                    'tstat'    => 'paid',
+                                    'mdate'    => now(),
+                                    'mdate_by' => $cashierId,
                                 ]);
-                            }
-
-                            // JURNAL KREDIT: PIUTANG BERKURANG
-                            if ($payitemMaster->coa_receivable > 0) {
-                                DB::table('sis_ledger')->insert([
-                                    'tdate'      => $tdate,
-                                    'coa_code'   => $payitemMaster->coa_receivable,
-                                    'ttype'      => 'CR',
-                                    'ref_no'     => $refNo,
-                                    'note'       => 'Pelunasan: ' . $payitemMaster->title . ' ' . $note,
-                                    'tid'        => $tid,
-                                    'is_posted'  => 'yes',
-                                    'debit'      => 0,
-                                    'credit'     => $nominal,
-                                    'payitem_id' => $payitemId,
-                                ]);
-                            }
                         }
                     }
                 }
             }
+
+            // 4. Hitung total & generate jurnal akuntansi di sis_trans + sis_ledger
+            $this->regenerateLedger($trId, $cashierId);
 
             DB::commit();
 
@@ -225,11 +157,11 @@ class PaymentController extends Controller
 
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', $e->getMessage());
+            return back()->withInput()->with('error', $e->getMessage());
         }
     }
 
-   /**
+    /**
      * TAMPILAN FORM EDIT (DENGAN PROTEKSI ADMIN)
      */
     public function edit($id)
@@ -257,7 +189,8 @@ class PaymentController extends Controller
      */
     public function update(Request $request, $id)
     {
-        $action = $request->input('action');
+        $action    = $request->input('action');
+        $cashierId = $this->getActiveCashierId();
 
         // 1. LOGIKA HAPUS KESELURUHAN TRANSAKSI
         if ($action === 'delete') {
@@ -285,26 +218,23 @@ class PaymentController extends Controller
             }
         }
 
-        // 2. LOGIKA SIMPAN & SIMPAN + PRINT (Header Transaksi)
+        // 2. LOGIKA SIMPAN & SIMPAN + PRINT (Header Transaksi + Sinkronisasi Jurnal)
         if ($action === 'save' || $action === 'save_print') {
             $request->validate(['tdate' => 'required|date']);
 
             DB::beginTransaction();
             try {
-                $totalCredit = DB::table('sis_receivable')
-                    ->where('treceivable_id', $id)
-                    ->where('tstat', 'paid') 
-                    ->sum('credit');
-
                 DB::table('sis_treceivable')
                     ->where('id', $id)
                     ->update([
                         'tdate'    => $request->input('tdate'),
                         'note'     => $request->input('note') ?? '',
-                        'tvalue'   => $totalCredit, 
                         'mdate'    => now(),
-                        'mdate_by' => Auth::id() ?? 1,
+                        'mdate_by' => $cashierId,
                     ]);
+
+                // Regenerate ulang jurnal sis_trans & sis_ledger agar selalu sinkron
+                $this->regenerateLedger((int) $id, $cashierId);
 
                 DB::commit();
                 session()->forget("unlocked_payment_{$id}"); // Kunci admin ditutup
@@ -313,28 +243,27 @@ class PaymentController extends Controller
                     return redirect('fincom/payment/reportall/' . $id);
                 }
                 
-                return redirect('fincom/payment')->with('success', 'Perubahan Informasi Pembayaran berhasil disimpan.');
+                return redirect('fincom/payment')->with('success', 'Perubahan Informasi Pembayaran & Jurnal berhasil disimpan.');
             } catch (\Exception $e) {
                 DB::rollBack();
                 return back()->with('error', 'Gagal menyimpan pembaruan: ' . $e->getMessage());
             }
         }
 
-        // 3. LOGIKA TOMBOL PER BARIS (Upd, Del, Retur)
+        // 3. LOGIKA TOMBOL PER BARIS (Upd, Del, Retur) + SINKRONISASI JURNAL
         if (str_starts_with($action, 'update_') || str_starts_with($action, 'del_') || str_starts_with($action, 'ret_')) {
             DB::beginTransaction();
             try {
-                $parts = explode('_', $action);
-                $cmd = $parts[0];       // Berisi: 'update', 'del', atau 'ret'
-                $detailId = $parts[1];  // Berisi ID dari tabel sis_receivable
+                $parts    = explode('_', $action);
+                $cmd      = $parts[0];       // Berisi: 'update', 'del', atau 'ret'
+                $detailId = (int) $parts[1]; // Berisi ID dari tabel sis_receivable
 
                 $msg = "";
 
                 if ($cmd === 'update') {
-                    // Ambil nilai yang diketik kasir di textbox form tabel
                     $tvalueRaw = $request->input("tvalue_{$detailId}", 0);
-                    $tvalue = (float) str_replace('.', '', $tvalueRaw);
-                    $tnote = $request->input("tnote_{$detailId}", '');
+                    $tvalue    = (float) str_replace('.', '', $tvalueRaw);
+                    $tnote     = $request->input("tnote_{$detailId}", '');
 
                     DB::table('sis_receivable')
                         ->where('id', $detailId)
@@ -342,48 +271,29 @@ class PaymentController extends Controller
                             'credit'   => $tvalue,
                             'note'     => $tnote,
                             'mdate'    => now(),
-                            'mdate_by' => Auth::id() ?? 1
+                            'mdate_by' => $cashierId
                         ]);
-                    $msg = "Item tagihan berhasil diperbarui.";
+                    $msg = "Item tagihan & jurnal berhasil diperbarui.";
 
                 } elseif ($cmd === 'del') {
-                    // Hapus fisik dari database
                     DB::table('sis_receivable')->where('id', $detailId)->delete();
-                    $msg = "Item tagihan berhasil dihapus.";
+                    $msg = "Item tagihan & jurnal berhasil dihapus.";
 
                 } elseif ($cmd === 'ret') {
-                    // Ubah status menjadi retur (tidak dihapus fisik)
                     DB::table('sis_receivable')
                         ->where('id', $detailId)
                         ->update([
                             'tstat'    => 'retur',
                             'mdate'    => now(),
-                            'mdate_by' => Auth::id() ?? 1
+                            'mdate_by' => $cashierId
                         ]);
-                    $msg = "Item tagihan berhasil diretur.";
+                    $msg = "Item tagihan berhasil diretur dan jurnal telah disesuaikan.";
                 }
 
-                // SINKRONISASI ULANG TOTAL TRANSAKSI
-                // Setiap kali baris di-update/hapus/retur, hitung ulang total struknya
-                $totalCredit = DB::table('sis_receivable')
-                    ->where('treceivable_id', $id)
-                    ->where('tstat', 'paid') 
-                    ->sum('credit');
-
-                DB::table('sis_treceivable')
-                    ->where('id', $id)
-                    ->update([
-                        'tvalue' => $totalCredit,
-                        'mdate'  => now()
-                    ]);
+                // Regenerate ulang total & jurnal buku besar
+                $this->regenerateLedger((int) $id, $cashierId);
 
                 DB::commit();
-                
-                // CATATAN PENTING:
-                // Kita TIDAK menghapus session("unlocked_payment_{$id}") di sini.
-                // Tujuannya agar setelah tombol diklik, kasir tetap berada di halaman form edit 
-                // tanpa harus login Admin lagi secara berulang-ulang.
-                
                 return back()->with('success', $msg);
 
             } catch (\Exception $e) {
@@ -392,7 +302,6 @@ class PaymentController extends Controller
             }
         }
 
-        // Fallback
         return back();
     }
 
@@ -406,7 +315,7 @@ class PaymentController extends Controller
     }
 
     /**
-     * PROSES VALIDASI PASSWORD ADMIN
+     * PROSES VALIDASI PASSWORD ADMIN (Mendukung Bcrypt Laravel & MD5 Legacy CI2)
      */
     public function processUnlock(Request $request, $id)
     {
@@ -415,28 +324,179 @@ class PaymentController extends Controller
             'admin_password' => 'required',
         ]);
 
-        // Cek data admin dari tabel sis_user
-        // CATATAN: Ubah kolom 'username' jika di tabel Anda namanya berbeda (misal: 'email' atau 'userid')
         $admin = DB::table('sis_user')
             ->where('username', $request->admin_username)
             ->first();
 
         if ($admin) {
-            // [PENTING] Jika password DB lama (CI2) menggunakan MD5, gunakan: 
-            // if (md5($request->admin_password) === $admin->password) {
-            
-            // Jika sudah menggunakan enkripsi Bcrypt Laravel (standar modern), gunakan:
-            if (\Hash::check($request->admin_password, $admin->password)) { 
-                
-                // Beri tanda bahwa ID ini sudah di-unlock di session
+            $isBcryptMatch = strlen($admin->password) === 60 && \Hash::check($request->admin_password, $admin->password);
+            $isMd5Match    = strlen($admin->password) === 32 && md5($request->admin_password) === $admin->password;
+
+            if ($isBcryptMatch || $isMd5Match) { 
                 session(["unlocked_payment_{$id}" => true]);
-                
                 return redirect()->route('fincom.payment.edit', $id);
             }
         }
 
-        // Jika gagal
         return back()->with('error', 'Username atau Password Admin salah!');
+    }
+
+    /* =========================================================================
+       PRIVATE HELPERS (KASIR AKTIF, REF NO, & REGENERATE JURNAL)
+       ========================================================================= */
+
+    /**
+     * Ambil ID Kasir/User yang Sedang Login (Bukan Hardcode ID 1 / Admin)
+     */
+    private function getActiveCashierId(): int
+    {
+        $cashierId = Auth::id()
+            ?? session('user_id')
+            ?? session('id')
+            ?? session('uid');
+
+        if ($cashierId) {
+            return (int) $cashierId;
+        }
+
+        $sessionName = session('fullname') ?? session('user_name');
+        if (!empty($sessionName)) {
+            $user = DB::table('sis_user')->where('fullname', $sessionName)->first();
+            if ($user) {
+                return (int) $user->id;
+            }
+        }
+
+        return 1;
+    }
+
+    /**
+     * Generate Nomor Referensi PYM Aman
+     */
+    private function generateNextRefNo(bool $lock = false): string
+    {
+        $query = DB::table('sis_treceivable')
+            ->where('ref_no', 'like', 'PYM/%')
+            ->orderBy('id', 'desc');
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $lastRecord = $query->first();
+        $nextSeqNum = 1;
+
+        if ($lastRecord && !empty($lastRecord->ref_no)) {
+            $parts = explode('/', $lastRecord->ref_no);
+            $lastStringNumber = end($parts); 
+            if (is_numeric($lastStringNumber)) {
+                $nextSeqNum = (int) $lastStringNumber + 1;
+            }
+        }
+
+        $nextSeqFormatted = str_pad($nextSeqNum, 6, '0', STR_PAD_LEFT);
+        return "PYM/" . date('Y') . "/" . date('M') . "/" . date('d') . "/" . $nextSeqFormatted;
+    }
+
+    /**
+     * Regenerate Jurnal sis_trans & sis_ledger agar selalu seimbang saat Simpan / Edit / Retur
+     */
+    private function regenerateLedger(int $trId, int $cashierId): void
+    {
+        $header = DB::table('sis_treceivable')->where('id', $trId)->first();
+        if (!$header) return;
+
+        // 1. Hapus jurnal lama jika sudah pernah diposting
+        if ($header->tid > 0) {
+            DB::table('sis_ledger')->where('tid', $header->tid)->delete();
+            DB::table('sis_trans')->where('id', $header->tid)->delete();
+        }
+
+        // 2. Ambil seluruh item pembayaran aktif (bukan retur)
+        $paidItems = DB::table('sis_receivable')
+            ->where('treceivable_id', $trId)
+            ->where('tstat', '!=', 'retur')
+            ->get();
+
+        $totalPaid = (float) $paidItems->sum('credit');
+
+        if ($totalPaid <= 0 || $paidItems->isEmpty()) {
+            DB::table('sis_treceivable')->where('id', $trId)->update([
+                'tvalue'   => 0,
+                'tid'      => 0,
+                'mdate'    => now(),
+                'mdate_by' => $cashierId,
+            ]);
+            return;
+        }
+
+        // 3. Buat Header Jurnal Transaksi (sis_trans)
+        $newTid = DB::table('sis_trans')->insertGetId([
+            'user_id'   => $header->user_id,
+            'ttype'     => 'CR', // CR = Cash Receipt (Penerimaan Kas)
+            'ref_no'    => $header->ref_no,
+            'tdate'     => $header->tdate,
+            'tvalue'    => $totalPaid,
+            'note'      => $header->note ?? '',
+            'is_posted' => 'yes',
+            'cdate'     => now(),
+            'mdate'     => now(),
+            'mdate_by'  => $cashierId,
+            'ucode'     => mt_rand(100000, 999999) . date('YmdHis'),
+        ]);
+
+        // 4. Posting Jurnal Debit & Kredit ke Buku Besar (sis_ledger) per Komponen
+        foreach ($paidItems as $item) {
+            $nominal = (float) $item->credit;
+            if ($nominal <= 0) continue;
+
+            $payitemMaster = DB::table('sis_payitem')->where('id', $item->payitem_id)->first();
+            if (!$payitemMaster) continue;
+
+            // JURNAL DEBIT: KAS BERTAMBAH
+            if (!empty($payitemMaster->coa_cash) && $payitemMaster->coa_cash > 0) {
+                DB::table('sis_ledger')->insert([
+                    'tdate'      => $header->tdate,
+                    'coa_code'   => $payitemMaster->coa_cash,
+                    'ttype'      => 'CR',
+                    'ref_no'     => $header->ref_no,
+                    'note'       => trim('Penerimaan: ' . $payitemMaster->title . ' ' . ($header->note ?? '')),
+                    'tid'        => $newTid,
+                    'is_posted'  => 'yes',
+                    'debit'      => $nominal,
+                    'credit'     => 0,
+                    'payitem_id' => $item->payitem_id,
+                ]);
+            }
+
+            // JURNAL KREDIT: PIUTANG BERKURANG (atau Pendapatan jika tidak melalui piutang)
+            $creditCoa = (!empty($payitemMaster->coa_receivable) && $payitemMaster->coa_receivable > 0)
+                ? $payitemMaster->coa_receivable
+                : ($payitemMaster->coa_revenue ?? 0);
+
+            if (!empty($creditCoa) && $creditCoa > 0) {
+                DB::table('sis_ledger')->insert([
+                    'tdate'      => $header->tdate,
+                    'coa_code'   => $creditCoa,
+                    'ttype'      => 'CR',
+                    'ref_no'     => $header->ref_no,
+                    'note'       => trim('Pelunasan: ' . $payitemMaster->title . ' ' . ($header->note ?? '')),
+                    'tid'        => $newTid,
+                    'is_posted'  => 'yes',
+                    'debit'      => 0,
+                    'credit'     => $nominal,
+                    'payitem_id' => $item->payitem_id,
+                ]);
+            }
+        }
+
+        // 5. Update Header Pembayaran (sis_treceivable) dengan total & TID baru
+        DB::table('sis_treceivable')->where('id', $trId)->update([
+            'tvalue'   => $totalPaid,
+            'tid'      => $newTid,
+            'mdate'    => now(),
+            'mdate_by' => $cashierId,
+        ]);
     }
 
     /* =========================================================================
@@ -503,26 +563,23 @@ class PaymentController extends Controller
     {
         if ($idj <= 0) return '';
 
-        // 1. Cari payitem_id yang statusnya masih unpaid untuk user ini (Sangat cepat karena index user_id)
-        $unpaidIds = DB::table('sis_receivable')
-            ->where('user_id', $idj)
-            ->where('tstat', 'unpaid')
-            ->pluck('payitem_id');
-
-        // 2. Ambil data dropdown secara mandiri (khusus 'tuition', kecualikan 'saving' / TABUNGAN)
-        $payitems = DB::table('sis_userpayitem as up')
-            ->join('sis_payitem as p', 'up.payitem_id', '=', 'p.id')
-            ->where('up.user_id', $idj)
-            ->where('up.pay_repeat', 'occasionally')
-            ->where('p.payitem_type', 'tuition')
-            ->where('p.title', 'not like', '%tabungan%')
-            ->whereIn('up.payitem_id', $unpaidIds)
-            ->select('p.id as payitem_id', 'p.title', 'p.note')
+        $payitems = DB::table('sis_receivable as a')
+            ->join('sis_treceivable as b', 'a.treceivable_id', '=', 'b.id')
+            ->join('sis_userpayitem as c', 'a.payitem_id', '=', 'c.id')
+            ->join('sis_payitem as d', 'c.payitem_id', '=', 'd.id')
+            ->where('a.user_id', $idj)
+            ->where('b.ttype', 'tuition')
+            ->where('a.tstat', 'unpaid')
+            ->where('c.pay_repeat', 'occasionally')
+            ->where('d.payitem_type', 'tuition')
+            ->where('d.title', 'not like', '%tabungan%')
+            ->select('c.id as userpayitem_id', 'd.title', 'a.note')
             ->get();
 
         $html = '<option value="0" id="pilih">-- Pilih Jenis Pembayaran --</option>';
         foreach ($payitems as $item) {
-            $html .= '<option value="'.$item->payitem_id.'">'.$item->title.' - '.$item->note.'</option>';
+            $noteSuffix = $item->note ? ' - ' . e($item->note) : '';
+            $html .= '<option value="'.$item->userpayitem_id.'">'.e($item->title).$noteSuffix.'</option>';
         }
 
         return $html;
@@ -532,11 +589,14 @@ class PaymentController extends Controller
     {
         $row = DB::table('sis_receivable as a')
             ->join('sis_userpayitem as b', 'a.payitem_id', '=', 'b.id')
+            ->join('sis_payitem as p', 'b.payitem_id', '=', 'p.id')
+            ->join('sis_treceivable as tr', 'a.treceivable_id', '=', 'tr.id')
             ->where('a.user_id', $uid)
             ->where('b.id', $id)
             ->where('b.user_id', $uid)
-            ->whereRaw("a.treceivable_id IN (SELECT id FROM sis_treceivable WHERE ttype = 'tuition')")
-            ->select('a.*', 'b.pay_repeat')
+            ->where('tr.ttype', 'tuition')
+            ->where('p.payitem_type', 'tuition')
+            ->select('a.*', 'b.pay_repeat', 'b.payitem_id as master_payitem_id', 'p.title')
             ->first();
 
         return response()->json($row ?: []);
@@ -619,7 +679,7 @@ class PaymentController extends Controller
         return $html;
     }
 
-   public function ajaxListPaymentEdit($trxId)
+    public function ajaxListPaymentEdit($trxId)
     {
         // 1. Ambil rincian tagihan dari database
         $list = DB::table('sis_receivable as a')
@@ -658,13 +718,11 @@ class PaymentController extends Controller
                 $html .= "<td>{$l->title}<input type='hidden' name='payitem_id_{$l->id}' value='{$l->payitem_id}'></td>";
                 
                 if ($isRetur) {
-                    // Tampilan jika statusnya RETUR (di-disable / tidak bisa diedit)
                     $html .= "<td><input type='text' class='form-control form-control-sm text-end' value='{$creditFormat}' disabled></td>";
                     $html .= "<td class='text-center' style='white-space: nowrap;'>{$tgl}</td>";
                     $html .= "<td><input type='text' class='form-control form-control-sm' value='{$l->note}' disabled></td>";
                     $html .= "<td class='text-center fw-bold text-danger' style='font-size: 12px;'>-- RETUR --</td>";
                 } else {
-                    // Tampilan normal (bisa diedit)
                     $html .= "<td>
                                 <input type='text' name='tvalue_{$l->id}' class='form-control form-control-sm text-end' value='{$creditFormat}'>
                               </td>";
@@ -674,8 +732,6 @@ class PaymentController extends Controller
                     $html .= "<td>
                                 <input type='text' name='tnote_{$l->id}' class='form-control form-control-sm' value='{$l->note}'>
                               </td>";
-                    
-                    // Kolom Tombol Aksi (Upd, Del, Retur)
                     $html .= "<td class='text-center'>
                                 <div class='btn-group btn-group-sm'>
                                     <button type='submit' name='action' value='update_{$l->id}' class='btn btn-outline-primary' title='Update'>Upd</button>
@@ -734,9 +790,6 @@ class PaymentController extends Controller
             ->where('a.tstat', 'retur')
             ->get();
 
-        // [REVISI] Query blmLunas / tunggakan sudah dihapus dari sini
-
-        // Jangan lupa variabel $blmLunas juga dihapus dari compact()
         return view('fincom.payment.reportall', compact('payment', 'items', 'returs'));
     }
 
@@ -759,7 +812,7 @@ class PaymentController extends Controller
 
         if (!$student) abort(404, 'Data Siswa tidak ditemukan.');
 
-        // 2. Query Agregasi Bulanan (Tanpa USE INDEX paksa)
+        // 2. Query Agregasi Bulanan
         $rcvs = DB::table('sis_receivable')
             ->join('sis_payitem as p', 'p.id', '=', 'sis_receivable.payitem_id')
             ->select(
@@ -777,17 +830,15 @@ class PaymentController extends Controller
             ->orderBy('sis_receivable.tdate', 'asc')
             ->get();
 
-        // 3. Transformasi ke format Array 12 Bulan (Sama seperti logika array $lrcv di CI2)
+        // 3. Transformasi ke format Array 12 Bulan
         $lrcv = [];
         foreach ($rcvs as $rcv) {
-            // Jika ID payitem belum ada di array, buat default 12 bulan berisi angka 0
             if (!isset($lrcv[$rcv->payitem_id])) {
                 $lrcv[$rcv->payitem_id] = [
                     'title' => $rcv->title,
                     'mons'  => array_fill(1, 12, 0) 
                 ];
             }
-            // Isi bulan yang sesuai dengan nominal pembayarannya
             $lrcv[$rcv->payitem_id]['mons'][(int)$rcv->mon] += $rcv->payment;
         }
 
@@ -804,8 +855,6 @@ class PaymentController extends Controller
         $month = $request->input('month', date('m'));
         $year = $request->input('year', date('Y'));
         $fpayitem = $request->input('fpayitem', '0');
-        
-        // Cek apakah user sudah mengklik tombol filter
         $isFilter = $request->input('filter'); 
 
         // 1. Ambil daftar komponen untuk dropdown
@@ -815,7 +864,7 @@ class PaymentController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $reports = collect(); // Default kosong
+        $reports = collect();
         $grandTotal = 0;
 
         // 2. Hanya jalankan Query jika tombol "Tampilkan" sudah diklik
@@ -830,20 +879,16 @@ class PaymentController extends Controller
                 )
                 ->where('r.credit', '>', 0)
                 ->where('r.tstat', '!=', 'retur')
-                // [PENCEGAHAN LOAN] Hanya ambil data yang referensinya pembayaran (PYM)
                 ->where('r.ref_no', 'like', 'PYM%') 
                 ->whereMonth('r.tdate', $month)
                 ->whereYear('r.tdate', $year);
 
-            // Filter komponen jika tidak "Semua"
             if ($fpayitem != '0') {
                 $query->where('p.id', $fpayitem);
             }
 
-            // Hitung Grand Total sebelum data dipotong oleh pagination
             $grandTotal = $query->sum('r.credit');
 
-            // Gunakan pagination (misal 50 baris per halaman) dan bawa parameter pencarian di URL
             $reports = $query->orderBy('vc.class_title', 'asc')
                              ->orderBy('u.fullname', 'asc')
                              ->paginate(10)->withQueryString();
@@ -875,7 +920,7 @@ class PaymentController extends Controller
             )
             ->where('r.credit', '>', 0)
             ->where('r.tstat', '!=', 'retur')
-            ->where('r.ref_no', 'like', 'PYM%') // Hanya yang berawalan PYM (Payment)
+            ->where('r.ref_no', 'like', 'PYM%')
             ->whereMonth('r.tdate', $month)
             ->whereYear('r.tdate', $year);
 
@@ -883,7 +928,6 @@ class PaymentController extends Controller
             $query->where('p.id', $fpayitem);
         }
 
-        // Ambil SEMUA data (tanpa limit/paginate)
         $reports = $query->orderBy('vc.class_title', 'asc')
                          ->orderBy('u.fullname', 'asc')
                          ->get();
@@ -891,7 +935,6 @@ class PaymentController extends Controller
         $grandTotal = $reports->sum('payment');
         $page_title = "Rekap Pembayaran per Komponen";
 
-        // Mengarahkan ke file print_recapitem.blade.php yang baru saja dibuat
         return view('fincom.payment.print_recapitem', compact(
             'month', 'year', 'fpayitem', 'page_title', 'reports', 'grandTotal'
         ));
@@ -906,13 +949,10 @@ class PaymentController extends Controller
         $fnis = $request->input('fnis');
         $userId = $request->input('user_id');
 
-        // [PERBAIKAN] Jika kotak teks NIS/Nama dikosongkan, paksa user_id menjadi null 
-        // agar sistem mengabaikan filter spesifik dan menampilkan SEMUA siswa.
         if (empty($fnis)) {
             $userId = null;
         }
 
-        // Query mengambil data siswa yang punya transaksi pembayaran di tahun tersebut
         $query = DB::table('sis_treceivable as tr')
             ->join('sis_user as u', 'tr.user_id', '=', 'u.id')
             ->select('tr.user_id', 'u.fullname', DB::raw('SUM(tr.tvalue) as total'))
@@ -921,7 +961,6 @@ class PaymentController extends Controller
             ->whereYear('tr.tdate', $year)
             ->groupBy('tr.user_id', 'u.fullname');
 
-        // Jika ada pencarian nama siswa spesifik (dan teks fnis tidak kosong)
         if ($userId) {
             $query->where('tr.user_id', $userId);
         }
@@ -939,7 +978,6 @@ class PaymentController extends Controller
     {
         if (!$year) $year = date('Y');
 
-        // 1. Ambil Data Siswa beserta Kelas & Grupnya
         $student = DB::table('sis_user as u')
             ->leftJoin('sis_class_user as cu', 'u.id', '=', 'cu.user_id')
             ->leftJoin('sis_class_list as cl', 'cu.class_list_id', '=', 'cl.id')
@@ -951,8 +989,6 @@ class PaymentController extends Controller
 
         if (!$student) abort(404, 'Data Siswa tidak ditemukan.');
 
-        // 2. Query Rincian Pembayaran
-        // Setara dengan query CI2 yang mengabaikan 'retur' dan mencari 'tuition'
         $rcvs = DB::table('sis_receivable as r')
             ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
             ->select(
@@ -993,7 +1029,6 @@ class PaymentController extends Controller
         $grandTotal = 0;
 
         if ($isFilter) {
-            // OPTIMASI 1: Konversi Tahun ke Rentang Tanggal agar Index MySQL bekerja
             $startDate = $year . '-01-01';
             $endDate = $year . '-12-31';
 
@@ -1012,7 +1047,6 @@ class PaymentController extends Controller
                     DB::raw('MAX(r.tdate) as tdate'),
                     DB::raw('SUM(r.debit) - SUM(r.credit) as payment')
                 )
-                // Menggunakan komparasi tanggal normal, bukan whereYear
                 ->whereDate('r.tdate', '>=', $startDate)
                 ->whereDate('r.tdate', '<=', $endDate);
 
@@ -1023,7 +1057,6 @@ class PaymentController extends Controller
             $query->groupBy('r.payitem_id', 'r.user_id', 'u.fullname', 'p.title')
                   ->havingRaw('SUM(r.debit) - SUM(r.credit) > 0');
 
-            // OPTIMASI 2: Hitung Grand Total menggunakan Subquery DB (Jauh lebih hemat RAM)
             $queryForTotal = clone $query;
             $grandTotal = DB::query()->fromSub($queryForTotal, 'sub')->sum('payment');
 
@@ -1095,7 +1128,6 @@ class PaymentController extends Controller
      */
     public function jemputan(Request $request)
     {
-        // Menggantikan my_get_option() CI2 dengan Query Builder ke sis_option
         $classId = DB::table('sis_option')->where('option_name', 'jemputan_class_id')->value('option_value');
         $payitemId = DB::table('sis_option')->where('option_name', 'jemputan_payitem_id')->value('option_value');
 
@@ -1106,16 +1138,13 @@ class PaymentController extends Controller
         if ($request->isMethod('post')) {
             DB::beginTransaction();
             try {
-                // Aksi: Simpan Default
                 if ($request->has('save')) {
-                    // Menerima request berbentuk array: def[id_classuser] = nominal
                     foreach ($request->input('def', []) as $cuId => $val) {
                         $nominal = (float) str_replace('.', '', $val);
                         DB::table('sis_class_user')->where('id', $cuId)->update(['jemp_def' => $nominal]);
                     }
                     $msg = 'Default Jemputan berhasil disimpan.';
                 }
-                // Aksi: Kalkulasi Aktual
                 elseif ($request->has('calc')) {
                     $percent = (float) $request->input('percent', 100);
                     foreach ($request->input('def', []) as $cuId => $val) {
@@ -1125,7 +1154,6 @@ class PaymentController extends Controller
                     }
                     $msg = 'Nilai Aktual Jemputan berhasil dihitung.';
                 }
-                // Aksi: Sinkronisasi ke Tagihan Siswa
                 elseif ($request->has('sync')) {
                     $acts = $request->input('act', []);
                     $users = $request->input('user', []);
@@ -1150,7 +1178,6 @@ class PaymentController extends Controller
             }
         }
 
-        // Tampilkan Data untuk View
         $jemps = DB::table('sis_class_user as cu')
             ->join('sis_user as u', 'cu.user_id', '=', 'u.id')
             ->leftJoin('sis_v_classuser as vc', 'u.id', '=', 'vc.user_id')
@@ -1186,11 +1213,9 @@ class PaymentController extends Controller
                     $msg = 'Default Katering (Harian) berhasil disimpan.';
                 }
                 elseif ($request->has('calc')) {
-                    // Mengambil input 'days' (pengali/jumlah hari), default 20 jika kosong
                     $days = (float) $request->input('days', 20);
                     foreach ($request->input('def', []) as $cuId => $val) {
                         $nominal = (float) str_replace('.', '', $val);
-                        // Kalkulasi Aktual: Nominal Harian * Jumlah Hari
                         $act = $nominal * $days;
                         DB::table('sis_class_user')->where('id', $cuId)->update(['cat_act' => $act]);
                     }
@@ -1232,4 +1257,4 @@ class PaymentController extends Controller
         return view('fincom.payment.catering', compact('caterings'));
     }
 
-} // <-- Ini adalah kurung kurawal penutup class PaymentController
+}
