@@ -316,7 +316,7 @@ class PaymentController extends Controller
     }
 
     /**
-     * PROSES VALIDASI PASSWORD ADMIN (Mendukung Bcrypt Laravel & MD5 Legacy CI2)
+     * PROSES VALIDASI PASSWORD ADMIN (Grup: Administrator, Level: Kadiv / grade <= 1)
      */
     public function processUnlock(Request $request, $id)
     {
@@ -325,21 +325,28 @@ class PaymentController extends Controller
             'admin_password' => 'required',
         ]);
 
-        $admin = DB::table('sis_user')
-            ->where('username', $request->admin_username)
+        $admin = DB::table('sis_user as u')
+            ->join('sis_usergroup as ug', 'u.id', '=', 'ug.user_id')
+            ->join('sis_group as g', 'ug.group_id', '=', 'g.id')
+            ->join('sis_userlevel as ul', 'u.id', '=', 'ul.user_id')
+            ->join('sis_level as l', 'ul.level_id', '=', 'l.id')
+            ->select('u.id', 'u.username', 'u.password', 'u.fullname')
+            ->where('u.username', $request->admin_username)
+            ->where('g.group_name', 'Administrator')
+            ->where('l.grade', '<=', 1)
             ->first();
 
         if ($admin) {
             $isBcryptMatch = strlen($admin->password) === 60 && \Hash::check($request->admin_password, $admin->password);
             $isMd5Match    = strlen($admin->password) === 32 && md5($request->admin_password) === $admin->password;
 
-            if ($isBcryptMatch || $isMd5Match) { 
+            if ($isBcryptMatch || $isMd5Match) {
                 session(["unlocked_payment_{$id}" => true]);
                 return redirect()->route('fincom.payment.edit', $id);
             }
         }
 
-        return back()->with('error', 'Username atau Password Admin salah!');
+        return back()->with('error', 'Username/Password salah atau akun bukan Administrator (Kadiv)!');
     }
 
     /* =========================================================================
