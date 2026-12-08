@@ -24,6 +24,39 @@
             box-sizing: border-box;
         }
 
+        /* Wrapper Header Tengah dengan Logo di Sebelah Tulisan */
+        .header-wrapper {
+            border-bottom: 3px solid #000;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            text-align: center;
+        }
+        .header-content {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            text-align: left;
+        }
+        .header-logo {
+            width: 55px;
+            height: auto;
+            flex-shrink: 0;
+        }
+        .header-text h2 {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 800;
+            text-transform: uppercase;
+            line-height: 1.2;
+        }
+        .header-text p {
+            margin: 3px 0 0 0;
+            font-size: 13px;
+            color: #444;
+            font-weight: bold;
+        }
+
         table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
         .table-data th, .table-data td { 
             border: 1px solid #333; 
@@ -40,13 +73,24 @@
 
         @media print {
             body { background-color: #fff; padding: 0; }
-            .report-container { box-shadow: none; border: none; margin: 0; width: 100%; padding: 0;}
+            .report-container { box-shadow: none; border: none; margin: 0; width: 100%; padding: 0; }
             .no-print { display: none; }
             @page { size: A4 portrait; margin: 10mm; }
         }
     </style>
 </head>
 <body>
+
+    @php
+        $namaBulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
+        ];
+        $labelBulan = ($month == 'all' || empty($month))
+            ? 'Semua Bulan'
+            : ($namaBulan[(int) $month] ?? '');
+    @endphp
 
     {{-- Tombol Aksi (Tidak ikut tercetak) --}}
     <div class="no-print" style="width: 210mm; margin: 0 auto 15px auto; text-align: right;">
@@ -56,18 +100,16 @@
 
     <div class="report-container">
         
-        {{-- Header Yayasan --}}
-        <table border="0" cellspacing="0" cellpadding="0" style="border-bottom: 3px solid #000; margin-bottom: 20px; padding-bottom: 10px;">
-            <tr>
-                <td width="80" align="left" valign="middle">
-                    <img src="{{ asset('images/logo.jpg') }}" alt="Logo" style="width: 50px; height: auto;" onerror="this.style.display='none'">
-                </td>
-                <td align="left" valign="middle">
-                    <h2 style="margin: 0; font-size: 20px; font-weight: 800; text-transform: uppercase;">Yayasan Fathul Huda Bandung</h2>
-                    <p style="margin: 3px 0 0 0; font-size: 14px; color: #444; font-weight: bold;">Jl.Cikadut 252 Bandung 40194 Telp. 022-7212600</p>
-                </td>
-            </tr>
-        </table>
+        {{-- Header Yayasan di Tengah Halaman dengan Logo di Sebelah Tulisan --}}
+        <div class="header-wrapper">
+            <div class="header-content">
+                <img src="{{ asset('images/logo.jpg') }}" alt="Logo" class="header-logo" onerror="this.style.display='none'">
+                <div class="header-text">
+                    <h2>Yayasan Fathul Huda Bandung</h2>
+                    <p>Jl. Cikadut 252 Bandung 40194 Telp. 022-7212600</p>
+                </div>
+            </div>
+        </div>
 
         {{-- Judul Laporan --}}
         <div style="text-align: center; margin-bottom: 20px;">
@@ -79,7 +121,7 @@
             <tr>
                 <td width="25%"><strong>Periode Bulan</strong></td>
                 <td width="5%">:</td>
-                <td width="70%">{{ date('F', mktime(0, 0, 0, $month, 10)) }} {{ $year }}</td>
+                <td width="70%">{{ $labelBulan }} {{ $year }}</td>
             </tr>
             <tr>
                 <td><strong>Komponen</strong></td>
@@ -139,6 +181,17 @@
                 </tr>
             </tbody>
         </table>
+
+        @php
+            $waktuCetak = \Carbon\Carbon::now('Asia/Jakarta');
+            $tanggalCetakId = $waktuCetak->format('d') . ' ' . $namaBulan[(int) $waktuCetak->format('n')] . ' ' . $waktuCetak->format('Y, H:i');
+        @endphp
+
+        {{-- Footer Info Pencetak --}}
+        <div style="margin-top: 50px; font-size: 10px; color: #555; text-align: right; border-top: 1px dashed #ccc; padding-top: 5px;">
+            Dicetak oleh: {{ Auth::user()->fullname ?? session('fullname') ?? 'Petugas' }} | 
+            Tanggal: {{ $tanggalCetakId }} WIB
+        </div>
 
     </div>
 

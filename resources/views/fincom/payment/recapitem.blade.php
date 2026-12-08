@@ -4,155 +4,206 @@
 
 @section('content')
 <style>
-    /* Styling agar mirip aplikasi lama (Disamakan dengan index) */
     .filter-box {
-        background-color: #f8f9fa;
+        background-color: var(--bs-tertiary-bg);
+        color: var(--bs-body-color);
         padding: 15px;
-        border: 1px solid #ddd;
-        border-radius: 4px;
+        border: 1px solid var(--bs-border-color);
+        border-radius: 6px;
         margin-bottom: 20px;
     }
 
-    /* CSS Khusus Print (Menyembunyikan form filter dan elemen yang tidak perlu dicetak) */
-    @media print {
-        body { background-color: #fff !important; }
-        .d-print-none, .navbar, .sidebar { display: none !important; }
-        .card { border: none !important; box-shadow: none !important; }
-        .table-light { color: #000 !important; background-color: #eee !important; }
-        .print-header { display: block !important; margin-bottom: 20px; text-align: center; }
+    /* Loading Overlay adaptif Light & Dark Mode */
+    .table-loading-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 220px;
+        background-color: rgba(var(--bs-body-bg-rgb), 0.85);
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding-top: 65px;
+        z-index: 10;
     }
 </style>
 
 {{-- HEADER HALAMAN --}}
-<div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom d-print-none">
+<div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
     <h1 class="h3">{{ $page_title }}</h1>
+    <a href="{{ route('fincom.payment.recapitem.print', ['month' => $month, 'year' => $year, 'fpayitem' => $fpayitem]) }}"
+       id="btn-print"
+       target="_blank"
+       class="btn btn-secondary btn-sm disabled"
+       aria-disabled="true"
+       title="Cetak Laporan">
+        <i class="bi bi-printer"></i> Cetak Laporan
+    </a>
 </div>
 
-{{-- HEADER KHUSUS KETIKA DICETAK (Hanya muncul di kertas) --}}
-<div class="print-header d-none">
-    <h3>{{ $page_title }}</h3>
-    @if($isFilter)
-        <p class="mb-0">Bulan: {{ date('F', mktime(0, 0, 0, $month, 10)) }} {{ $year }}</p>
-    @endif
-</div>
-
-{{-- FORM FILTER --}}
-<form action="{{ route('fincom.payment.recapitem') }}" method="GET" class="d-print-none" autocomplete="off">
-    <input type="hidden" name="filter" value="1">
-    
+{{-- FORM FILTER OTOMATIS (TANPA TOMBOL TAMPILKAN) --}}
+<form id="filter-form" action="{{ route('fincom.payment.recapitem') }}" method="GET" autocomplete="off">
     <div class="filter-box">
-        <div class="row align-items-center">
-            
+        <div class="row g-3 align-items-end">
             {{-- Filter Bulan --}}
             <div class="col-md-3">
                 <label class="fw-bold mb-1">Bulan :</label>
-                <select name="month" class="form-select form-select-sm">
-                    @for($i = 1; $i <= 12; $i++)
-                        @php $m = str_pad($i, 2, '0', STR_PAD_LEFT); @endphp
-                        <option value="{{ $m }}" {{ $month == $m ? 'selected' : '' }}>
-                            {{ date('F', mktime(0, 0, 0, $i, 10)) }}
-                        </option>
-                    @endfor
+                <select name="month" id="month" class="form-select form-select-sm auto-filter">
+                    <option value="">- Semua Bulan -</option>
+                    <option value="01" {{ $month == '01' ? 'selected' : '' }}>Januari</option>
+                    <option value="02" {{ $month == '02' ? 'selected' : '' }}>Februari</option>
+                    <option value="03" {{ $month == '03' ? 'selected' : '' }}>Maret</option>
+                    <option value="04" {{ $month == '04' ? 'selected' : '' }}>April</option>
+                    <option value="05" {{ $month == '05' ? 'selected' : '' }}>Mei</option>
+                    <option value="06" {{ $month == '06' ? 'selected' : '' }}>Juni</option>
+                    <option value="07" {{ $month == '07' ? 'selected' : '' }}>Juli</option>
+                    <option value="08" {{ $month == '08' ? 'selected' : '' }}>Agustus</option>
+                    <option value="09" {{ $month == '09' ? 'selected' : '' }}>September</option>
+                    <option value="10" {{ $month == '10' ? 'selected' : '' }}>Oktober</option>
+                    <option value="11" {{ $month == '11' ? 'selected' : '' }}>November</option>
+                    <option value="12" {{ $month == '12' ? 'selected' : '' }}>Desember</option>
                 </select>
             </div>
 
             {{-- Filter Tahun --}}
-            <div class="col-md-2">
+            <div class="col-md-3">
                 <label class="fw-bold mb-1">Tahun :</label>
-                <input type="text" name="year" class="form-control form-control-sm text-center" value="{{ $year }}" maxlength="4">
+                <select name="year" id="year" class="form-select form-select-sm auto-filter">
+                    @for($y = date('Y') + 1; $y >= 2015; $y--)
+                        <option value="{{ $y }}" {{ $year == $y ? 'selected' : '' }}>{{ $y }}</option>
+                    @endfor
+                </select>
             </div>
 
             {{-- Filter Komponen --}}
-            <div class="col-md-4">
+            <div class="col-md-6">
                 <label class="fw-bold mb-1">Komponen Pembayaran :</label>
-                <select name="fpayitem" class="form-select form-select-sm">
+                <select name="fpayitem" id="fpayitem" class="form-select form-select-sm auto-filter">
                     <option value="0">- Semua Komponen -</option>
                     @foreach($payitems as $pi)
-                        <option value="{{ $pi->id }}" {{ $fpayitem == $pi->id ? 'selected' : '' }}>
+                        <option value="{{ $pi->id }}" {{ (string) $fpayitem === (string) $pi->id ? 'selected' : '' }}>
                             {{ $pi->title }}
                         </option>
                     @endforeach
                 </select>
             </div>
-
-            {{-- Tombol Tampilkan & Cetak --}}
-            <div class="col-md-3 text-end">
-                <label class="d-block mb-1">&nbsp;</label>
-                <div class="d-flex gap-2">
-                    <button type="submit" class="btn btn-primary btn-sm w-100">Tampilkan</button>
-                    
-                    {{-- Tombol Cetak hanya muncul di sebelah filter jika ada data --}}
-                    @if($isFilter && count($reports) > 0)
-                        <a href="{{ route('fincom.payment.recapitem.print', ['month' => $month, 'year' => $year, 'fpayitem' => $fpayitem]) }}" target="_blank" class="btn btn-secondary btn-sm w-100" title="Cetak Laporan">
-                            <i class="bi bi-printer"></i> Cetak
-                        </a>
-                    @endif
-                </div>
-            </div>
-            
         </div>
     </div>
 </form>
 
-{{-- KONDISI: TAMPILKAN TABEL JIKA TOMBOL FILTER SUDAH DIKLIK --}}
-@if($isFilter)
-    <div class="card shadow-sm border-0">
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-bordered table-striped table-hover mb-0 align-middle">
-                    <thead class="table-light">
-                        <tr>
-                            <th class="text-center" width="50">No</th>
-                            <th class="text-center" width="100">Tanggal</th>
-                            <th width="150">Referensi</th>
-                            <th width="200">Nama Siswa</th>
-                            <th width="100">Kelas</th>
-                            <th width="150">Komponen</th>
-                            <th>Note</th>
-                            <th class="text-end" width="120">Nilai (Rp)</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @forelse($reports as $index => $row)
-                            <tr>
-                                {{-- Penomoran berkelanjutan mengikuti pagination --}}
-                                <td class="text-center">{{ ($reports->currentPage() - 1) * $reports->perPage() + $index + 1 }}</td>
-                                <td class="text-center">{{ date('d/m/Y', strtotime($row->tdate)) }}</td>
-                                <td>{{ $row->ref_no }}</td>
-                                <td class="fw-bold">{{ $row->fullname }}</td>
-                                <td>{{ $row->class_title ?? '-' }}</td>
-                                <td>{{ $row->payitem }}</td>
-                                <td>{{ $row->note }}</td>
-                                <td class="text-end fw-bold">{{ number_format($row->payment, 0, ',', '.') }}</td>
-                            </tr>
-                        @empty
-                            <tr>
-                                <td colspan="8" class="text-center py-5 text-muted">
-                                    Tidak ada data pembayaran untuk periode & komponen ini.
-                                </td>
-                            </tr>
-                        @endforelse
-                    </tbody>
-                </table>
+{{-- CARD TABEL DATA (INITIAL KOSONG + AJAX LOADING) --}}
+<div class="card shadow-sm">
+    <div class="card-body p-0 position-relative" id="table-wrapper" style="min-height: 220px;">
+        <div class="table-responsive">
+            <table class="table table-bordered table-striped mb-0 align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th class="text-center" width="50">No</th>
+                        <th class="text-center" width="105">Tanggal</th>
+                        <th width="165">Referensi</th>
+                        <th width="230">Nama Siswa</th>
+                        <th width="110">Kelas</th>
+                        <th width="160">Komponen</th>
+                        <th>Note</th>
+                        <th class="text-end" width="135">Nilai (Rp)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td colspan="8" style="height: 180px;"></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="table-loading-overlay">
+            <div class="text-center">
+                <div class="spinner-border text-primary" role="status" style="width: 2.5rem; height: 2.5rem;">
+                    <span class="visually-hidden">Memuat data...</span>
+                </div>
+                <div class="fw-bold mt-2 text-primary">Memuat Rekap Pembayaran...</div>
             </div>
-            
-            {{-- PAGINATION --}}
-            @if(count($reports) > 0)
-            <div class="p-3 d-flex justify-content-end d-print-none">
-                {{ $reports->links() }}
-            </div>
-            @endif
-            
         </div>
     </div>
+</div>
 
-{{-- JIKA AWAL MEMBUKA HALAMAN (BELUM DIFILTER) --}}
-@else
-    <div class="text-center py-5 text-muted">
-        <i class="bi bi-search text-secondary" style="font-size: 3rem;"></i>
-        <h5 class="mt-3">Pilih Filter Pencarian</h5>
-        <p>Silakan pilih bulan, tahun, dan komponen, lalu klik "Tampilkan" untuk melihat rekap pembayaran.</p>
-    </div>
-@endif
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script>
+    $(document).ready(function() {
+        let currentRequest = null;
 
+        function showLoading() {
+            if ($("#table-wrapper .table-loading-overlay").length === 0) {
+                $("#table-wrapper").append(`
+                    <div class="table-loading-overlay">
+                        <div class="text-center">
+                            <div class="spinner-border text-primary" role="status" style="width: 2.5rem; height: 2.5rem;">
+                                <span class="visually-hidden">Memuat data...</span>
+                            </div>
+                            <div class="fw-bold mt-2 text-primary">Memuat Rekap Pembayaran...</div>
+                        </div>
+                    </div>
+                `);
+            }
+        }
+
+        function updatePrintButton(totalRecords) {
+            const queryStr = $("#filter-form").serialize();
+            const printUrl = "{{ route('fincom.payment.recapitem.print') }}?" + queryStr;
+            const $btnPrint = $("#btn-print");
+
+            $btnPrint.attr("href", printUrl);
+            if (totalRecords > 0) {
+                $btnPrint.removeClass("disabled btn-secondary").addClass("btn-outline-danger").removeAttr("aria-disabled");
+            } else {
+                $btnPrint.addClass("disabled btn-secondary").removeClass("btn-outline-danger").attr("aria-disabled", "true");
+            }
+        }
+
+        function loadRecapItems(url = null) {
+            showLoading();
+            if (currentRequest) {
+                currentRequest.abort();
+            }
+
+            if (!url) {
+                url = "{{ route('fincom.payment.recapitem') }}?" + $("#filter-form").serialize();
+            }
+
+            currentRequest = $.get(url, function(html) {
+                $("#table-wrapper").html(html);
+                const total = parseInt($("#ajax-total-records").val() || 0);
+                updatePrintButton(total);
+            }).fail(function(xhr, status) {
+                if (status !== 'abort') {
+                    $("#table-wrapper").html('<div class="p-4 text-center text-danger">Gagal memuat data rekap pembayaran.</div>');
+                    updatePrintButton(0);
+                }
+            });
+        }
+
+        // Load data otomatis saat halaman pertama kali dibuka
+        loadRecapItems();
+
+        // Auto-load setiap kali dropdown Bulan, Tahun, atau Komponen diubah
+        $(".auto-filter").on("change", function() {
+            loadRecapItems();
+        });
+
+        // Paginasi via AJAX (pertahankan filter aktif + nomor halaman)
+        $(document).on("click", "#table-wrapper .pagination a", function(e) {
+            e.preventDefault();
+            var href = $(this).attr("href");
+            if (!href) return;
+
+            var pageUrl = new URL(href, window.location.origin);
+            var pageNum = pageUrl.searchParams.get("page") || 1;
+            var targetUrl = "{{ route('fincom.payment.recapitem') }}?" + $("#filter-form").serialize() + "&page=" + pageNum;
+
+            loadRecapItems(targetUrl);
+        });
+    });
+</script>
 @endsection

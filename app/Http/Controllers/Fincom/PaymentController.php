@@ -864,57 +864,95 @@ class PaymentController extends Controller
     }
 
     /**
-     * TAMPILAN FILTER & DATA REKAP PEMBAYARAN PER KOMPONEN
+     * TAMPILAN FILTER & DATA REKAP PEMBAYARAN PER KOMPONEN (FAST AJAX + INDEXED QUERY)
      */
     public function recapItem(Request $request)
     {
-        $month = $request->input('month', date('m'));
-        $year = $request->input('year', date('Y'));
+        $month    = $request->input('month', date('m'));
+        $year = $request->input('year');
+if (empty($year) || $year === 'all') {
+    $year = date('Y');
+}
         $fpayitem = $request->input('fpayitem', '0');
-        $isFilter = $request->input('filter'); 
 
-        // 1. Ambil daftar komponen untuk dropdown
+        if ($request->ajax()) {
+            $query = $this->buildRecapItemQuery($month, $year, $fpayitem);
+
+            // Hitung grand total tanpa join tabel kelas agar sangat cepat
+            $totalQuery = DB::table('sis_receivable as r')
+                ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
+                ->where('r.credit', '>', 0)
+                ->where('r.tstat', '!=', 'retur')
+                ->where('p.payitem_user', 'student');
+
+            $this->applyDateRangeFilter($totalQuery, 'r.tdate', $month, $year);
+            if ($fpayitem != '0' && $fpayitem !== '') {
+                $totalQuery->where('r.payitem_id', $fpayitem);
+            }
+            $grandTotal = $totalQuery->sum('r.credit');
+
+            $reports = $query->orderBy('cl.title', 'asc')
+                             ->orderBy('u.fullname', 'asc')
+                             ->paginate(20)
+                             ->withQueryString();
+
+            return view('fincom.payment._recapitem_table', compact('reports', 'grandTotal'));
+        }
+
         $payitems = DB::table('sis_payitem')
             ->select('id', 'title')
             ->where('payitem_user', 'student')
             ->orderBy('id', 'asc')
             ->get();
 
-        $reports = collect();
-        $grandTotal = 0;
-
-        // 2. Hanya jalankan Query jika tombol "Tampilkan" sudah diklik
-        if ($isFilter) {
-            $query = DB::table('sis_receivable as r')
-                ->join('sis_user as u', 'u.id', '=', 'r.user_id')
-                ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
-                ->leftJoin('sis_v_classuser as vc', 'vc.user_id', '=', 'u.id')
-                ->select(
-                    'r.id', 'r.ref_no', 'r.note', 'p.title as payitem', 
-                    'u.fullname', 'r.tdate', 'r.credit as payment', 'vc.class_title'
-                )
-                ->where('r.credit', '>', 0)
-                ->where('r.tstat', '!=', 'retur')
-                ->where('r.ref_no', 'like', 'PYM%') 
-                ->whereMonth('r.tdate', $month)
-                ->whereYear('r.tdate', $year);
-
-            if ($fpayitem != '0') {
-                $query->where('p.id', $fpayitem);
-            }
-
-            $grandTotal = $query->sum('r.credit');
-
-            $reports = $query->orderBy('vc.class_title', 'asc')
-                             ->orderBy('u.fullname', 'asc')
-                             ->paginate(10)->withQueryString();
-        }
-
         $page_title = "Rekap Pembayaran per Komponen";
 
         return view('fincom.payment.recapitem', compact(
-            'month', 'year', 'fpayitem', 'payitems', 'page_title', 'reports', 'grandTotal', 'isFilter'
+            'month', 'year', 'fpayitem', 'payitems', 'page_title'
         ));
+    }
+
+    /**
+     * PRIVATE HELPER: Query Cepat Rekap Per Komponen (Kompatibel Data Historis CI2 & Laravel)
+     */
+    private function buildRecapItemQuery($month, $year, $fpayitem)
+    {
+        $latestRegulerClassSub = DB::table('sis_class_user as cu_sub')
+            ->join('sis_class_list as cl_sub', 'cu_sub.class_list_id', '=', 'cl_sub.id')
+            ->join('sis_ctype as ct_sub', 'cl_sub.ctype_id', '=', 'ct_sub.id')
+            ->where('ct_sub.title', 'REGULER')
+            ->select('cu_sub.user_id', DB::raw('MAX(cu_sub.id) as latest_cu_id'))
+            ->groupBy('cu_sub.user_id');
+
+        $query = DB::table('sis_receivable as r')
+            ->join('sis_user as u', 'u.id', '=', 'r.user_id')
+            ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
+            ->leftJoinSub($latestRegulerClassSub, 'lcu', function ($join) {
+                $join->on('u.id', '=', 'lcu.user_id');
+            })
+            ->leftJoin('sis_class_user as cu', 'lcu.latest_cu_id', '=', 'cu.id')
+            ->leftJoin('sis_class_list as cl', 'cu.class_list_id', '=', 'cl.id')
+            ->select(
+                'r.id',
+                'r.ref_no',
+                'r.note',
+                'p.title as payitem',
+                'u.fullname',
+                'r.tdate',
+                'r.credit as payment',
+                'cl.title as class_title'
+            )
+            ->where('r.credit', '>', 0)
+            ->where('r.tstat', '!=', 'retur')
+            ->where('p.payitem_user', 'student');
+
+        $this->applyDateRangeFilter($query, 'r.tdate', $month, $year);
+
+        if ($fpayitem != '0' && $fpayitem !== '') {
+            $query->where('r.payitem_id', $fpayitem);
+        }
+
+        return $query;
     }
 
     /**
@@ -922,31 +960,17 @@ class PaymentController extends Controller
      */
     public function printRecapItem(Request $request)
     {
-        $month = $request->input('month', date('m'));
-        $year = $request->input('year', date('Y'));
+        $month    = $request->input('month', date('m'));
+        $year = $request->input('year');
+if (empty($year) || $year === 'all') {
+    $year = date('Y');
+}
         $fpayitem = $request->input('fpayitem', '0');
 
-        $query = DB::table('sis_receivable as r')
-            ->join('sis_user as u', 'u.id', '=', 'r.user_id')
-            ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
-            ->leftJoin('sis_v_classuser as vc', 'vc.user_id', '=', 'u.id')
-            ->select(
-                'r.id', 'r.ref_no', 'r.note', 'p.title as payitem', 
-                'u.fullname', 'r.tdate', 'r.credit as payment', 'vc.class_title'
-            )
-            ->where('r.credit', '>', 0)
-            ->where('r.tstat', '!=', 'retur')
-            ->where('r.ref_no', 'like', 'PYM%')
-            ->whereMonth('r.tdate', $month)
-            ->whereYear('r.tdate', $year);
-
-        if ($fpayitem != '0') {
-            $query->where('p.id', $fpayitem);
-        }
-
-        $reports = $query->orderBy('vc.class_title', 'asc')
-                         ->orderBy('u.fullname', 'asc')
-                         ->get();
+        $reports = $this->buildRecapItemQuery($month, $year, $fpayitem)
+            ->orderBy('cl.title', 'asc')
+            ->orderBy('u.fullname', 'asc')
+            ->get();
 
         $grandTotal = $reports->sum('payment');
         $page_title = "Rekap Pembayaran per Komponen";
@@ -954,6 +978,22 @@ class PaymentController extends Controller
         return view('fincom.payment.print_recapitem', compact(
             'month', 'year', 'fpayitem', 'page_title', 'reports', 'grandTotal'
         ));
+    }
+
+    /**
+     * PRIVATE HELPER: Filter Rentang Tanggal Ramah Index MySQL
+     */
+    private function applyDateRangeFilter($query, string $column, $month, $year): void
+    {
+        if (!empty($year) && !empty($month)) {
+            $start = sprintf('%04d-%02d-01', (int) $year, (int) $month);
+            $end   = date('Y-m-t', strtotime($start));
+            $query->whereBetween($column, [$start, $end]);
+        } elseif (!empty($year)) {
+            $query->whereBetween($column, [sprintf('%04d-01-01', (int) $year), sprintf('%04d-12-31', (int) $year)]);
+        } elseif (!empty($month)) {
+            $query->whereMonth($column, $month);
+        }
     }
 
     /**
