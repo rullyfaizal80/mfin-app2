@@ -141,7 +141,7 @@
             </tr>
             <tr>
                 <td></td>
-                <td>( ......................... )</td>
+                <td>( <strong>{{ $payment->cashier ?? 'Kasir' }}</strong> )</td>
             </tr>
         </table>
 
