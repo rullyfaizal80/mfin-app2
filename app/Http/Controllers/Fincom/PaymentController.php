@@ -997,34 +997,37 @@ if (empty($year) || $year === 'all') {
     }
 
     /**
-     * TAMPILAN FILTER LAPORAN PEMBAYARAN PER SISWA
+     * TAMPILAN FILTER LAPORAN PEMBAYARAN PER SISWA (AUTO FILTER + AJAX)
      */
     public function report(Request $request)
     {
-        $year = $request->input('year', date('Y'));
-        $fnis = $request->input('fnis');
-        $userId = $request->input('user_id');
+        $year   = $request->input('year', date('Y'));
+        $fnis   = $request->input('fnis');
+        $userId = empty($fnis) ? null : $request->input('user_id');
 
-        if (empty($fnis)) {
-            $userId = null;
+        if ($request->ajax()) {
+            $query = DB::table('sis_treceivable as tr')
+                ->join('sis_user as u', 'tr.user_id', '=', 'u.id')
+                ->select('tr.user_id', 'u.fullname', DB::raw('SUM(tr.tvalue) as total'))
+                ->where('tr.ttype', 'like', '%tuition%')
+                ->where('tr.is_posted', 'yes')
+                ->whereYear('tr.tdate', $year)
+                ->groupBy('tr.user_id', 'u.fullname');
+
+            if ($userId) {
+                $query->where('tr.user_id', $userId);
+            }
+
+            $students = $query->orderBy('u.fullname', 'asc')
+                ->paginate(20)
+                ->withQueryString();
+
+            return view('fincom.payment._report_table', compact('students', 'year'));
         }
 
-        $query = DB::table('sis_treceivable as tr')
-            ->join('sis_user as u', 'tr.user_id', '=', 'u.id')
-            ->select('tr.user_id', 'u.fullname', DB::raw('SUM(tr.tvalue) as total'))
-            ->where('tr.ttype', 'like', '%tuition%')
-            ->where('tr.is_posted', 'yes')
-            ->whereYear('tr.tdate', $year)
-            ->groupBy('tr.user_id', 'u.fullname');
-
-        if ($userId) {
-            $query->where('tr.user_id', $userId);
-        }
-
-        $students = $query->orderBy('u.fullname', 'asc')->paginate(20)->withQueryString();
         $page_title = "Rekap Pembayaran Per Siswa";
 
-        return view('fincom.payment.report', compact('year', 'userId', 'fnis', 'students', 'page_title'));
+        return view('fincom.payment.report', compact('year', 'userId', 'fnis', 'page_title'));
     }
 
     /**

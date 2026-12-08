@@ -24,6 +24,39 @@
             box-sizing: border-box;
         }
 
+        /* Wrapper Header Tengah dengan Logo di Sebelah Tulisan */
+        .header-wrapper {
+            border-bottom: 3px solid #000;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            text-align: center;
+        }
+        .header-content {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            text-align: left;
+        }
+        .header-logo {
+            width: 55px;
+            height: auto;
+            flex-shrink: 0;
+        }
+        .header-text h2 {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 800;
+            text-transform: uppercase;
+            line-height: 1.2;
+        }
+        .header-text p {
+            margin: 3px 0 0 0;
+            font-size: 13px;
+            color: #444;
+            font-weight: bold;
+        }
+
         table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
         .table-data th, .table-data td { 
             border: 1px solid #333; 
@@ -38,7 +71,7 @@
 
         .info-table td { border: none; padding: 3px 0; font-size: 13px; }
 
-       @media print {
+        @media print {
             body, html { background-color: #fff; padding: 0; margin: 0; }
             .report-container { 
                 box-shadow: none; 
@@ -46,19 +79,28 @@
                 margin: 0; 
                 width: 100%; 
                 padding: 0;
-                min-height: auto !important; /* Menghapus paksaan tinggi */
+                min-height: auto !important;
                 height: auto !important;
             }
             .no-print { display: none !important; }
             @page { size: A4 portrait; margin: 10mm; }
             
-            /* Mencegah tabel terpotong di tengah baris jika datanya banyak */
             table { page-break-inside: auto; }
             tr { page-break-inside: avoid; page-break-after: auto; }
         }
     </style>
 </head>
 <body>
+
+    @php
+        $namaBulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
+        ];
+        $waktuCetak = \Carbon\Carbon::now('Asia/Jakarta');
+        $tanggalCetakId = $waktuCetak->format('d') . ' ' . $namaBulan[(int) $waktuCetak->format('n')] . ' ' . $waktuCetak->format('Y, H:i');
+    @endphp
 
     {{-- Tombol Aksi (Tidak ikut tercetak ke kertas) --}}
     <div class="no-print" style="width: 210mm; margin: 0 auto 15px auto; text-align: right;">
@@ -68,18 +110,16 @@
 
     <div class="report-container">
         
-        {{-- Header Yayasan --}}
-        <table border="0" cellspacing="0" cellpadding="0" style="border-bottom: 3px solid #000; margin-bottom: 20px; padding-bottom: 10px;">
-            <tr>
-                <td width="80" align="left" valign="middle">
-                    <img src="{{ asset('images/logo.jpg') }}" alt="Logo" style="width: 50px; height: auto;" onerror="this.style.display='none'">
-                </td>
-                <td align="left" valign="middle">
-                    <h2 style="margin: 0; font-size: 20px; font-weight: 800; text-transform: uppercase;">Yayasan Fathul Huda Bandung</h2>
-                    <p style="margin: 3px 0 0 0; font-size: 14px; color: #444; font-weight: bold;">Jl.Cikadut 252 Bandung 40194 Telp. 022-7212600</p>
-                </td>
-            </tr>
-        </table>
+        {{-- Header Yayasan di Tengah Halaman dengan Logo di Sebelah Tulisan --}}
+        <div class="header-wrapper">
+            <div class="header-content">
+                <img src="{{ asset('images/logo.jpg') }}" alt="Logo" class="header-logo" onerror="this.style.display='none'">
+                <div class="header-text">
+                    <h2>Yayasan Fathul Huda Bandung</h2>
+                    <p>Jl. Cikadut 252 Bandung 40194 Telp. 022-7212600</p>
+                </div>
+            </div>
+        </div>
 
         {{-- Judul Laporan --}}
         <div style="text-align: center; margin-bottom: 20px;">
@@ -87,7 +127,7 @@
         </div>
 
         {{-- Info Siswa --}}
-        <table class="info-table" style="width: 60%; margin-bottom: 20px;">
+        <table class="info-table" style="width: 65%; margin-bottom: 20px;">
             <tr>
                 <td width="25%"><strong>Nama Siswa</strong></td>
                 <td width="5%">:</td>
@@ -96,7 +136,7 @@
             <tr>
                 <td><strong>Kelas</strong></td>
                 <td>:</td>
-                <td>{{ $student->kelas }} {{ $student->tgroup }} {{ $student->tsubject }}</td>
+                <td>{{ trim(($student->kelas ?? '') . ' ' . ($student->tgroup ?? '') . ' ' . ($student->tsubject ?? '')) ?: '-' }}</td>
             </tr>
             <tr>
                 <td><strong>Tahun</strong></td>
@@ -146,6 +186,12 @@
                 </tr>
             </tbody>
         </table>
+
+        {{-- Footer Info Pencetak --}}
+        <div style="margin-top: 40px; font-size: 10px; color: #555; text-align: right; border-top: 1px dashed #ccc; padding-top: 5px;">
+            Dicetak oleh: {{ Auth::user()->fullname ?? session('fullname') ?? 'Petugas' }} | 
+            Tanggal: {{ $tanggalCetakId }} WIB
+        </div>
 
     </div>
 
