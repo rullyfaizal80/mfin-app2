@@ -13,36 +13,37 @@ class PaymentController extends Controller
     {
         $month  = $request->input('month', date('m'));
         $year   = $request->input('year', date('Y'));
-        $userId = $request->input('user_id'); 
-        $fnis   = $request->input('fnis');    
+        $fnis   = $request->input('fnis');
+        $userId = empty($fnis) ? null : $request->input('user_id');
 
-        $query = DB::table('sis_treceivable as tr')
-            ->join('sis_receivable as r', 'tr.id', '=', 'r.treceivable_id') 
-            ->join('sis_user as u', 'r.user_id', '=', 'u.id') 
-            ->leftJoin('sis_user as cashier', 'tr.mdate_by', '=', 'cashier.id')
-            ->select(
-                'tr.id as item_id',
-                'tr.tdate',
-                'tr.ref_no',
-                'u.fullname as student_name',
-                'cashier.fullname as cashier_name',
-                'tr.note',
-                'tr.tvalue as credit'
-            )
-            ->where('tr.ref_no', 'like', 'PYM%')
-            ->groupBy('tr.id', 'tr.tdate', 'tr.ref_no', 'u.fullname', 'cashier.fullname', 'tr.note', 'tr.tvalue')
-            ->orderBy('tr.tdate', 'desc')
-            ->orderBy('tr.id', 'desc');
+        if ($request->ajax()) {
+            $query = DB::table('sis_treceivable as tr')
+                ->join('sis_user as u', 'tr.user_id', '=', 'u.id')
+                ->leftJoin('sis_user as cashier', 'tr.mdate_by', '=', 'cashier.id')
+                ->select(
+                    'tr.id as item_id',
+                    'tr.tdate',
+                    'tr.ref_no',
+                    'u.fullname as student_name',
+                    'cashier.fullname as cashier_name',
+                    'tr.note',
+                    'tr.tvalue as credit'
+                )
+                ->where('tr.ttype', 'tuition_payment')
+                ->orderBy('tr.tdate', 'desc')
+                ->orderBy('tr.id', 'desc');
 
-        if ($userId) $query->where('r.user_id', $userId);
-        if ($month) $query->whereMonth('tr.tdate', $month);
-        if ($year) $query->whereYear('tr.tdate', $year);
+            if ($userId) $query->where('tr.user_id', $userId);
+            if ($month)  $query->whereMonth('tr.tdate', $month);
+            if ($year)   $query->whereYear('tr.tdate', $year);
 
-        $payments = $query->paginate(20)->withQueryString();
+            $payments = $query->paginate(20)->withQueryString();
+
+            return view('fincom.payment._table', compact('payments'));
+        }
 
         return view('fincom.payment.index', [
             'req'      => $request,
-            'payments' => $payments,
             'curMonth' => $month,
             'curYear'  => $year,
             'fnis'     => $fnis,

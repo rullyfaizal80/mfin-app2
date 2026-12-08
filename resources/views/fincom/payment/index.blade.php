@@ -4,71 +4,101 @@
 
 @section('content')
 <style>
-    /* Styling agar mirip aplikasi lama */
     .filter-box {
-        background-color: #f8f9fa;
+        background-color: var(--bs-tertiary-bg);
+        color: var(--bs-body-color);
         padding: 15px;
-        border: 1px solid #ddd;
-        border-radius: 4px;
+        border: 1px solid var(--bs-border-color);
+        border-radius: 6px;
         margin-bottom: 20px;
     }
-    
-    /* Styling untuk Dropdown Pencarian Siswa */
     #student-list {
         display: none;
         position: absolute;
-        background: #fff;
-        border: 1px solid #ccc;
-        width: 300px;
-        max-height: 200px;
+        background-color: var(--bs-body-bg);
+        color: var(--bs-body-color);
+        border: 1px solid var(--bs-border-color);
+        min-width: 450px;
+        max-width: 90vw;
+        max-height: 240px;
         overflow-y: auto;
+        overflow-x: auto;
         z-index: 1000;
-        box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        border-radius: 0 0 6px 6px;
     }
     .res-fnis-item {
-        padding: 8px 10px;
-        border-bottom: 1px solid #eee;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--bs-border-color);
+        color: var(--bs-body-color);
         cursor: pointer;
         font-size: 13px;
+        white-space: nowrap;
     }
     .res-fnis-item:hover {
-        background-color: #e9ecef;
+        background-color: var(--bs-tertiary-bg);
     }
-    .res-fnis-item strong { color: #0d6efd; }
+    .res-fnis-item strong {
+        color: var(--bs-primary);
+    }
+
+    /* Loading Overlay adaptif Light & Dark Mode */
+    .table-loading-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        min-height: 220px;
+        background-color: rgba(var(--bs-body-bg-rgb), 0.85);
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        padding-top: 65px;
+        z-index: 10;
+    }
 </style>
+
+@php
+    $currentYear = (int) date('Y');
+    $minDbYear   = \Illuminate\Support\Facades\DB::table('sis_treceivable')
+        ->where('ttype', 'tuition_payment')
+        ->min(\Illuminate\Support\Facades\DB::raw('YEAR(tdate)'));
+    $startYear   = $minDbYear ? min((int) $minDbYear, $currentYear - 15) : ($currentYear - 15);
+@endphp
 
 <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
     <h1 class="h3">Daftar Pembayaran</h1>
+    <a href="{{ route('fincom.payment.create') }}" class="btn btn-success btn-sm">
+        <i class="bi bi-plus-lg"></i> Tambah Pembayaran
+    </a>
 </div>
 
-{{-- FORM FILTER --}}
-<form action="{{ route('fincom.payment.index') }}" method="GET" autocomplete="off">
+{{-- FORM FILTER OTOMATIS (TANPA TOMBOL FILTER) --}}
+<form id="filter-form" action="{{ route('fincom.payment.index') }}" method="GET" autocomplete="off">
     <div class="filter-box">
-        <div class="row align-items-center">
-            
-            {{-- KOLOM 1: PENCARIAN SISWA --}}
-            <div class="col-md-5">
-                <label class="fw-bold mb-1">NIS / Nama :</label>
-                <div class="input-group">
-                    {{-- Input Text Tampil --}}
-                    <input type="text" name="fnis" id="fnis" class="form-control form-control-sm" value="{{ $fnis }}" placeholder="Ketik NIS atau Nama...">
-                    
-                    {{-- Tombol Cari --}}
-                    <button type="button" id="fnis_btn" class="btn btn-secondary btn-sm">Cari</button>
-                    
-                    {{-- Hidden ID untuk dikirim ke controller --}}
+        <div class="row g-3 align-items-end">
+            {{-- KOLOM 1: PENCARIAN SISWA OTOMATIS (IDENTIK DENGAN FORM BLADE) --}}
+            <div class="col-md-6 position-relative">
+                <label class="fw-bold mb-1">NIS / Nama Siswa :</label>
+                <div class="input-group input-group-sm">
+                    <span class="input-group-text text-muted" style="cursor: default;">
+    <i class="bi bi-search"></i>
+</span>
+                    <input type="text" name="fnis" id="fnis" class="form-control" value="{{ $fnis }}" placeholder="Ketik NIS atau Nama siswa...">
+                    <button type="button" id="clear-student" class="btn btn-outline-secondary {{ empty($fnis) ? 'd-none' : '' }}" title="Hapus filter siswa">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
                     <input type="hidden" name="user_id" id="user_id" value="{{ $user_id }}">
                 </div>
-                
-                {{-- Container Hasil Pencarian (Dropdown) --}}
                 <div id="student-list"></div>
             </div>
 
             {{-- KOLOM 2: BULAN --}}
             <div class="col-md-3">
                 <label class="fw-bold mb-1">Bulan :</label>
-                <select name="month" class="form-select form-select-sm">
-                    <option value="">- Semua -</option>
+                <select name="month" id="month" class="form-select form-select-sm auto-filter">
+                    <option value="">- Semua Bulan -</option>
                     <option value="01" {{ $curMonth == '01' ? 'selected' : '' }}>Januari</option>
                     <option value="02" {{ $curMonth == '02' ? 'selected' : '' }}>Februari</option>
                     <option value="03" {{ $curMonth == '03' ? 'selected' : '' }}>Maret</option>
@@ -84,154 +114,199 @@
                 </select>
             </div>
 
-            {{-- KOLOM 3: TAHUN --}}
-            <div class="col-md-2">
+            {{-- KOLOM 3: TAHUN (DINAMIS HINGGA 15+ TAHUN KE BELAKANG) --}}
+            <div class="col-md-3">
                 <label class="fw-bold mb-1">Tahun :</label>
-                <input type="text" name="year" class="form-control form-control-sm text-center" value="{{ $curYear }}" maxlength="4">
-            </div>
-
-            {{-- KOLOM 4: TOMBOL SUBMIT --}}
-            <div class="col-md-2 text-end">
-                <label class="d-block mb-1">&nbsp;</label>
-                <button type="submit" class="btn btn-primary btn-sm w-100">Filter</button>
+                <select name="year" id="year" class="form-select form-select-sm auto-filter">
+                    <option value="">- Semua Tahun -</option>
+                    @for($y = $currentYear; $y >= $startYear; $y--)
+                        <option value="{{ $y }}" {{ (string) $curYear === (string) $y ? 'selected' : '' }}>
+                            {{ $y }}
+                        </option>
+                    @endfor
+                </select>
             </div>
         </div>
     </div>
 </form>
 
-{{-- TABEL DATA --}}
+{{-- CARD TABEL DATA (INITIAL KOSONG + AJAX LOADING) --}}
 <div class="card shadow-sm">
-    <div class="card-body p-0">
+    <div class="card-body p-0 position-relative" id="table-wrapper" style="min-height: 220px;">
         <div class="table-responsive">
-            <table class="table table-bordered table-striped table-hover mb-0 align-middle">
+            <table class="table table-bordered table-striped mb-0 align-middle">
                 <thead class="table-light">
                     <tr>
-                        <th class="text-center" width="100">Tanggal</th>
-                        <th width="120">Referensi</th>
-                        <th width="250">Nama Siswa</th>
+                        <th class="text-center" width="105">Tanggal</th>
+                        <th width="175">Referensi</th>
+                        <th width="320">Nama Siswa</th>
                         <th>Keterangan</th>
-                        <th class="text-end" width="120">Nilai</th>
-                        <th class="text-center" width="80">Opsi</th>
-                        <th class="text-center" width="80">Cetak</th>
+                        <th class="text-end" width="125">Nilai</th>
+                        <th class="text-center" width="70">Opsi</th>
+                        <th class="text-center" width="70">Cetak</th>
                     </tr>
                 </thead>
-               <tbody>
-    @forelse($payments as $row)
-        <tr>
-            {{-- TANGGAL --}}
-            <td class="text-center">{{ date('d/m/Y', strtotime($row->tdate)) }}</td>
-            
-            {{-- REFERENSI & KASIR --}}
-            <td>
-                <span class="fw-bold d-block">{{ $row->ref_no }}</span>
-                {{-- Tampilkan Nama Kasir --}}
-                <small class="text-muted" style="font-size: 0.75rem;">
-                    <i class="bi bi-person"></i> {{ $row->cashier_name ?? 'Sistem' }}
-                </small>
-            </td>
-            
-            {{-- NAMA SISWA --}}
-            <td>{{ $row->student_name }}</td>
-            
-            {{-- KETERANGAN (Note dari Header Transaksi) --}}
-            <td>
-                {{ $row->note }}
-            </td>
-            
-            {{-- TOTAL NOMINAL (Dari tr.nominal / Total Transaksi) --}}
-            <td class="text-end fw-bold">{{ number_format($row->credit, 0, ',', '.') }}</td>
-            
-            {{-- TOMBOL EDIT --}}
-            <td class="text-center">
-                {{-- Menggunakan item_id (ID Transaksi) --}}
-                <a href="{{ route('fincom.payment.edit', $row->item_id) }}" class="btn btn-xs btn-warning" title="Edit">
-                    <i class="bi bi-pencil"></i>
-                </a>
-            </td>
-
-           {{-- TOMBOL CETAK --}}
-            <td class="text-center">
-                {{-- Menggunakan item_id (ID Transaksi) mengarah ke route reportall --}}
-                <a href="{{ route('fincom.payment.reportall', $row->item_id) }}" target="_blank" class="btn btn-xs btn-secondary" title="Cetak Struk">
-                    <i class="bi bi-printer"></i>
-                </a>
-            </td>
-        </tr>
-    @empty
-        <tr>
-            <td colspan="7" class="text-center py-5 text-muted">
-                Tidak ada data pembayaran ditemukan.
-            </td>
-        </tr>
-    @endforelse
-</tbody>
+                <tbody>
+                    <tr>
+                        <td colspan="7" style="height: 180px;"></td>
+                    </tr>
+                </tbody>
             </table>
         </div>
-        
-        <div class="p-3 d-flex justify-content-end">
-            {{ $payments->links() }}
+
+        <div class="table-loading-overlay">
+            <div class="text-center">
+                <div class="spinner-border text-primary" role="status" style="width: 2.5rem; height: 2.5rem;">
+                    <span class="visually-hidden">Memuat data...</span>
+                </div>
+                <div class="fw-bold mt-2 text-primary">Memuat Data Pembayaran...</div>
+            </div>
         </div>
     </div>
 </div>
 
-{{-- JAVASCRIPT --}}
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script> 
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
 <script>
     $(document).ready(function() {
-        
-        // Setup CSRF token (wajib untuk POST di Laravel)
         $.ajaxSetup({
             headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}' }
         });
 
-        // 1. Logika Klik Tombol "Cari"
-        $("#fnis_btn").click(function(){
-            var keyword = $("#fnis").val();
-            
-            // Tampilkan loading/text sementara
-            $("#student-list").html('<div class="p-2 text-center text-muted">Mencari...</div>').slideDown(100);
+        let searchTimer = null;
+        let currentRequest = null;
 
-            // AJAX Request (Gunakan POST ke ajax-getnis agar seragam dengan form.blade.php)
-            $.post("{{ url('fincom/payment/ajax-getnis') }}", { nis: keyword }, function(data){
-                // Controller ajaxGetNis sudah me-return HTML lengkap, jadi tinggal kita masukkan
-                $("#student-list").html(data);
+        function showLoading() {
+            if ($("#table-wrapper .table-loading-overlay").length === 0) {
+                $("#table-wrapper").append(`
+                    <div class="table-loading-overlay">
+                        <div class="text-center">
+                            <div class="spinner-border text-primary" role="status" style="width: 2.5rem; height: 2.5rem;">
+                                <span class="visually-hidden">Memuat data...</span>
+                            </div>
+                            <div class="fw-bold mt-2 text-primary">Memuat Data Pembayaran...</div>
+                        </div>
+                    </div>
+                `);
+            }
+        }
+
+        function loadPayments(url = null) {
+            showLoading();
+            if (!url) {
+                url = "{{ route('fincom.payment.index') }}?" + $("#filter-form").serialize();
+            }
+
+            $.get(url, function(html) {
+                $("#table-wrapper").html(html);
             }).fail(function() {
-                $("#student-list").html('<div class="p-2 text-center text-danger">Gagal menghubungi server.</div>');
+                $("#table-wrapper").html('<div class="p-4 text-center text-danger">Gagal memuat data pembayaran.</div>');
             });
+        }
+
+        // Load data pertama kali secara otomatis via AJAX
+        loadPayments();
+
+        // Cegah submit form tradisional jika menekan Enter
+        $("#filter-form").on("submit", function(e) {
+            e.preventDefault();
+            $("#student-list").slideUp(150);
+            loadPayments();
         });
 
-        // 2. Logika Klik Item Hasil Pencarian (Menggunakan atribut data dari ajaxGetNis)
+        // Auto-load saat dropdown Bulan atau Tahun diubah
+        $(".auto-filter").on("change", function() {
+            loadPayments();
+        });
+
+       // Paginasi via AJAX (selalu pertahankan filter aktif + nomor halaman)
+        $(document).on("click", "#table-wrapper .pagination a", function(e) {
+            e.preventDefault();
+            var href = $(this).attr("href");
+            if (!href) return;
+
+            var pageUrl = new URL(href, window.location.origin);
+            var pageNum = pageUrl.searchParams.get("page") || 1;
+            var targetUrl = "{{ route('fincom.payment.index') }}?" + $("#filter-form").serialize() + "&page=" + pageNum;
+
+            loadPayments(targetUrl);
+        });
+
+        // Pencarian Siswa Otomatis saat mengetik (Live Search identik dengan form.blade.php)
+        $("#fnis").on("input", function() {
+            var keyword = $(this).val().trim();
+            var hadSelectedStudent = $("#user_id").val() !== "";
+
+            $("#user_id").val("");
+            clearTimeout(searchTimer);
+
+            if (keyword.length === 0) {
+                $("#clear-student").addClass("d-none");
+                $("#student-list").slideUp(150).empty();
+                // Jika sebelumnya memfilter 1 siswa lalu dihapus kosong, muat ulang semua siswa
+                if (hadSelectedStudent) {
+                    loadPayments();
+                }
+                return;
+            }
+
+            $("#clear-student").removeClass("d-none");
+
+            searchTimer = setTimeout(function() {
+                if (currentRequest) {
+                    currentRequest.abort();
+                }
+
+                $("#student-list").html('<div class="p-2 text-center text-muted small">Mencari...</div>').slideDown(100);
+
+                currentRequest = $.post("{{ url('fincom/payment/ajax-getnis') }}", { nis: keyword }, function(data) {
+                    $("#student-list").html(data);
+                }).fail(function(xhr, status) {
+                    if (status !== 'abort') {
+                        $("#student-list").html('<div class="p-2 text-center text-danger small">Gagal menghubungi server.</div>');
+                    }
+                });
+            }, 300);
+        });
+
+        // Tombol silang (×) untuk menghapus filter siswa & langsung muat ulang tabel
+        $("#clear-student").on("click", function() {
+            $("#fnis").val("");
+            $("#user_id").val("");
+            $(this).addClass("d-none");
+            $("#student-list").slideUp(150).empty();
+            loadPayments();
+        });
+
+        // Munculkan kembali dropdown jika input difokuskan dan belum ada siswa terpilih
+        $("#fnis").on("focus", function() {
+            if ($(this).val().trim().length > 0 && $("#student-list").children().length > 0 && $("#user_id").val() === "") {
+                $("#student-list").slideDown(150);
+            }
+        });
+
+        // Pilih siswa dari dropdown -> langsung isi input & auto-load tabel pembayaran
         $(document).on("click", ".res-fnis-item", function() {
             var userId = $(this).attr('data-user_id');
             var userName = $(this).attr('data-user_name');
             var userNis = $(this).attr('data-user_nis');
 
-            // Masukkan nilai ke input
-            $("#fnis").val(userNis + ' - ' + userName); // Tampilkan NIS - Nama di box pencarian utama
-            $("#user_id").val(userId); // Simpan ID di hidden input untuk keperluan Filter (Submit)
+            $("#fnis").val(userNis + ' - ' + userName);
+            $("#user_id").val(userId);
+            $("#clear-student").removeClass("d-none");
+            $("#student-list").slideUp(150);
 
-            // Sembunyikan list dropdown
-            $("#student-list").slideUp(200);
+            // Langsung muat data pembayaran siswa terpilih
+            loadPayments();
         });
 
-        // 3. Sembunyikan list jika klik di luar area
+        // Sembunyikan list jika klik di luar area input & dropdown
         $(document).mouseup(function(e) {
             var container = $("#student-list");
-            var btn = $("#fnis_btn");
-            if (!container.is(e.target) && container.has(e.target).length === 0 && !btn.is(e.target)) {
-                container.slideUp(200);
+            var input = $("#fnis");
+            if (!container.is(e.target) && container.has(e.target).length === 0 && !input.is(e.target)) {
+                container.slideUp(150);
             }
         });
-
-        // 4. (Opsional) Trigger pencarian jika user menekan tombol 'Enter' pada kotak teks
-        $("#fnis").keypress(function(e) {
-            if(e.which == 13) {
-                e.preventDefault(); // Mencegah form langsung submit
-                $("#fnis_btn").click();
-            }
-        });
-
     });
 </script>
-
 @endsection

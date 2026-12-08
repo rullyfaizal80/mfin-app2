@@ -7,27 +7,27 @@
     #student-list {
         display: none;
         position: absolute;
-        background: #fff;
-        border: 1px solid #ccc;
-        min-width: 500px;
+        background-color: var(--bs-body-bg);
+        color: var(--bs-body-color);
+        border: 1px solid var(--bs-border-color);
+        min-width: 450px;
         max-width: 90vw;
-        max-height: 460px; /* Menampilkan ±14-15 nama sekaligus */
+        max-height: 240px;
         overflow-y: auto;
-        overflow-x: auto;
         z-index: 1000;
-        box-shadow: 0 4px 8px rgba(0,0,0,0.12);
-        border-radius: 0 0 4px 4px;
+        box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        border-radius: 0 0 6px 6px;
     }
     .res-fnis-item {
-        padding: 6px 12px;
+        padding: 8px 12px;
         cursor: pointer;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid var(--bs-border-color);
+        color: var(--bs-body-color);
         font-size: 13px;
-        line-height: 1.4;
         white-space: nowrap;
     }
     .res-fnis-item:hover {
-        background-color: #e9ecef;
+        background-color: var(--bs-tertiary-bg);
     }
 </style>
 
@@ -88,7 +88,7 @@
         {{-- BAGIAN ATAS: INFORMASI TRANSAKSI --}}
         <div class="col-12 mb-4">
             <div class="card shadow-sm">
-                <div class="card-header bg-light fw-bold">Informasi Transaksi</div>
+                <div class="card-header bg-body-tertiary fw-bold">Informasi Transaksi</div>
                 <div class="card-body">
                     <div class="row">
                         {{-- Kolom Kiri: Data Siswa & Total --}}
@@ -96,7 +96,7 @@
                             <div class="mb-3 position-relative">
                                 <label class="form-label fw-bold">NIS / Nama Siswa <span class="text-danger">*</span></label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-white text-muted" style="cursor: default;">
+                                    <span class="input-group-text text-muted">
                                         <i class="bi bi-search"></i>
                                     </span>
                                     <input type="text" name="fnis" id="fnis" class="form-control" 
@@ -113,7 +113,7 @@
 
                             <div class="mb-3">
                                 <label class="form-label fw-bold">Nama Lengkap</label>
-                                <div id="student_name" class="form-control bg-light fw-bold" style="min-height: 38px;">
+                                <div id="student_name" class="form-control bg-body-tertiary fw-bold" style="min-height: 38px;">
                                     {{ $payment->student->fullname ?? '-' }}
                                 </div>
                             </div>
@@ -164,7 +164,7 @@
         {{-- BAGIAN BAWAH: RINCIAN TAGIHAN & PEMBAYARAN --}}
         <div class="col-12 mb-4">
             <div class="card shadow-sm">
-                <div class="card-header bg-light fw-bold">Rincian Pembayaran</div>
+                <div class="card-header bg-body-tertiary fw-bold">Rincian Pembayaran</div>
                 <div class="card-body p-0">
                     
                     <div id="list-payment" class="p-3 table-responsive">
@@ -173,7 +173,7 @@
 
                     {{-- Form Tambah Item Manual (Insidentil / Occasionally) --}}
                     @if(!isset($payment))
-                    <div class="bg-light p-3 border-top">
+                    <div class="bg-body-tertiary p-3 border-top">
                         <h6 class="fw-bold mb-3">Tambah Pembayaran Manual / Insidentil (Opsional)</h6>
                         <div class="row g-2 align-items-end">
                             <div class="col-md-4">

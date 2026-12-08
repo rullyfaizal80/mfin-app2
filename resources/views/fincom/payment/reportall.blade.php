@@ -51,7 +51,6 @@
 
     <div class="no-print" style="width: 105mm; margin: 0 auto 15px auto; text-align: right;">
         <button onclick="window.print()" class="btn-action" style="background: #0d6efd;">🖨️ Cetak</button>
-        <a href="{{ url('fincom/payment') }}" class="btn-action" style="background: #6c757d; text-decoration: none; display: inline-block; font-size: 11px;">Kembali</a>
     </div>
 
     <div class="a6-container">
@@ -76,8 +75,8 @@
         </div>
 
        <table cellspacing="0" cellpadding="2" style="margin-bottom: 10px; font-size: 11px;">
-            <tr><td width="30%">Kode</td><td>: {{ $payment->ref_no }}</td></tr>
-            <tr><td>Petugas</td><td>: {{ $payment->cashier ?? 'Kasir' }}</td></tr>
+            <tr><td width="15%">Kode</td><td>: {{ $payment->ref_no }}</td></tr>
+            <tr><td>Kasir</td><td>: {{ $payment->cashier ?? 'Kasir' }}</td></tr>
             <tr><td>Siswa</td><td>: <strong>{{ $payment->fullname }}</strong></td></tr>
             <tr><td>Kelas</td><td>: {{ $payment->kelas ?? '-' }}</td></tr>
             <tr><td>Catatan</td><td>: {{ $payment->note ?: '-' }}</td></tr>
@@ -88,10 +87,10 @@
         <table border="0" cellspacing="0" cellpadding="2" style="margin-bottom: 10px; font-size: 10px;">
             <thead>
                 <tr>
-                    <th width="5%" align="center">No</th>
+                    <th width="10%" align="center">No</th>
                     <th width="35%" align="left">Jenis</th>
                     <th width="20%" align="left">Bulan</th>
-                    <th width="40%" align="right">Nilai</th>
+                    <th width="35%" align="right">Nilai</th>
                 </tr>
             </thead>
             <tbody>
@@ -131,17 +130,17 @@
         @endif
 
         <!-- TANDA TANGAN -->
-        <table border="0" cellspacing="0" cellpadding="2" style="margin-top: 20px; text-align: center; font-size: 11px;">
+        <table border="0" cellspacing="0" cellpadding="2" style="margin-top: 40px; text-align: center; font-size: 11px;">
             <tr>
-                <td width="50%">Penyetor</td>
+                <td width="50%"></td>
                 <td width="50%">Kasir</td>
             </tr>
             <tr>
-                <td style="height: 50px;">&nbsp;</td>
+                <td style="height: 35px;">&nbsp;</td>
                 <td>&nbsp;</td>
             </tr>
             <tr>
-                <td>( ......................... )</td>
+                <td></td>
                 <td>( ......................... )</td>
             </tr>
         </table>
