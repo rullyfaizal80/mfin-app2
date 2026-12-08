@@ -79,7 +79,7 @@
         <div>
             <i class="bi bi-check-circle-fill me-1"></i> {{ session('success') }}
             @if(session('print_receipt_url'))
-                <a href="{{ session('print_receipt_url') }}" target="_blank" class="btn btn-sm btn-outline-success ms-2">
+                <a href="{{ session('print_receipt_url') }}" target="_blank" class="btn btn-sm btn-outline-success ms-2 btn-open-receipt">
                     <i class="bi bi-printer"></i> Buka Struk Pembayaran
                 </a>
             @endif
@@ -328,6 +328,11 @@
             if (!container.is(e.target) && container.has(e.target).length === 0 && !input.is(e.target)) {
                 container.slideUp(150);
             }
+        });
+
+        // Tutup alert sukses saat tombol Buka Struk Pembayaran diklik
+        $(document).on("click", ".btn-open-receipt", function() {
+            $(this).closest(".alert").alert("close");
         });
     });
 </script>
