@@ -74,17 +74,35 @@
     </a>
 </div>
 
+@if(session('success'))
+    <div class="alert alert-success alert-dismissible fade show d-flex justify-content-between align-items-center" role="alert">
+        <div>
+            <i class="bi bi-check-circle-fill me-1"></i> {{ session('success') }}
+            @if(session('print_receipt_url'))
+                <a href="{{ session('print_receipt_url') }}" target="_blank" class="btn btn-sm btn-outline-success ms-2">
+                    <i class="bi bi-printer"></i> Buka Struk Pembayaran
+                </a>
+            @endif
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+@endif
+
+@if(session('print_receipt_url'))
+    <div id="auto-print-receipt" data-url="{{ session('print_receipt_url') }}" class="d-none"></div>
+@endif
+
 {{-- FORM FILTER OTOMATIS (TANPA TOMBOL FILTER) --}}
 <form id="filter-form" action="{{ route('fincom.payment.index') }}" method="GET" autocomplete="off">
     <div class="filter-box">
         <div class="row g-3 align-items-end">
-            {{-- KOLOM 1: PENCARIAN SISWA OTOMATIS (IDENTIK DENGAN FORM BLADE) --}}
+            {{-- KOLOM 1: PENCARIAN SISWA OTOMATIS --}}
             <div class="col-md-6 position-relative">
                 <label class="fw-bold mb-1">NIS / Nama Siswa :</label>
                 <div class="input-group input-group-sm">
                     <span class="input-group-text text-muted" style="cursor: default;">
-    <i class="bi bi-search"></i>
-</span>
+                        <i class="bi bi-search"></i>
+                    </span>
                     <input type="text" name="fnis" id="fnis" class="form-control" value="{{ $fnis }}" placeholder="Ketik NIS atau Nama siswa...">
                     <button type="button" id="clear-student" class="btn btn-outline-secondary {{ empty($fnis) ? 'd-none' : '' }}" title="Hapus filter siswa">
                         <i class="bi bi-x-lg"></i>
@@ -114,7 +132,7 @@
                 </select>
             </div>
 
-            {{-- KOLOM 3: TAHUN (DINAMIS HINGGA 15+ TAHUN KE BELAKANG) --}}
+            {{-- KOLOM 3: TAHUN --}}
             <div class="col-md-3">
                 <label class="fw-bold mb-1">Tahun :</label>
                 <select name="year" id="year" class="form-select form-select-sm auto-filter">
@@ -206,6 +224,12 @@
         // Load data pertama kali secara otomatis via AJAX
         loadPayments();
 
+        // Buka otomatis struk pembayaran di tab baru setelah Simpan & Print
+        const printUrl = $("#auto-print-receipt").data("url");
+        if (printUrl) {
+            window.open(printUrl, "_blank");
+        }
+
         // Cegah submit form tradisional jika menekan Enter
         $("#filter-form").on("submit", function(e) {
             e.preventDefault();
@@ -218,7 +242,7 @@
             loadPayments();
         });
 
-       // Paginasi via AJAX (selalu pertahankan filter aktif + nomor halaman)
+        // Paginasi via AJAX (selalu pertahankan filter aktif + nomor halaman)
         $(document).on("click", "#table-wrapper .pagination a", function(e) {
             e.preventDefault();
             var href = $(this).attr("href");
@@ -231,7 +255,7 @@
             loadPayments(targetUrl);
         });
 
-        // Pencarian Siswa Otomatis saat mengetik (Live Search identik dengan form.blade.php)
+        // Pencarian Siswa Otomatis saat mengetik
         $("#fnis").on("input", function() {
             var keyword = $(this).val().trim();
             var hadSelectedStudent = $("#user_id").val() !== "";
@@ -242,7 +266,6 @@
             if (keyword.length === 0) {
                 $("#clear-student").addClass("d-none");
                 $("#student-list").slideUp(150).empty();
-                // Jika sebelumnya memfilter 1 siswa lalu dihapus kosong, muat ulang semua siswa
                 if (hadSelectedStudent) {
                     loadPayments();
                 }
@@ -295,7 +318,6 @@
             $("#clear-student").removeClass("d-none");
             $("#student-list").slideUp(150);
 
-            // Langsung muat data pembayaran siswa terpilih
             loadPayments();
         });
 

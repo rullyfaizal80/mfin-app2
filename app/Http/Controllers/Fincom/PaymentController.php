@@ -151,10 +151,14 @@ class PaymentController extends Controller
 
             DB::commit();
 
+            $redirect = redirect()->route('fincom.payment.index')
+                ->with('success', 'Pembayaran & Jurnal Akuntansi berhasil disimpan.');
+
             if ($request->input('action') === 'save_print') {
-                return redirect('fincom/payment/reportall/' . $trId);
+                $redirect->with('print_receipt_url', route('fincom.payment.reportall', $trId));
             }
-            return redirect('fincom/payment')->with('success', 'Pembayaran & Jurnal Akuntansi berhasil disimpan.');
+
+            return $redirect;
 
         } catch (\Exception $e) {
             DB::rollBack();
@@ -240,11 +244,15 @@ class PaymentController extends Controller
                 DB::commit();
                 session()->forget("unlocked_payment_{$id}"); // Kunci admin ditutup
 
+                $redirect = redirect()->route('fincom.payment.index')
+                    ->with('success', 'Perubahan Informasi Pembayaran & Jurnal berhasil disimpan.');
+
                 if ($action === 'save_print') {
-                    return redirect('fincom/payment/reportall/' . $id);
+                    $redirect->with('print_receipt_url', route('fincom.payment.reportall', $id));
                 }
-                
-                return redirect('fincom/payment')->with('success', 'Perubahan Informasi Pembayaran & Jurnal berhasil disimpan.');
+
+                return $redirect;
+
             } catch (\Exception $e) {
                 DB::rollBack();
                 return back()->with('error', 'Gagal menyimpan pembaruan: ' . $e->getMessage());
