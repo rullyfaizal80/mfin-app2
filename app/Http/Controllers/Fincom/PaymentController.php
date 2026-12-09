@@ -1070,13 +1070,30 @@ if (empty($year) || $year === 'all') {
     }
 
     /**
-     * TAMPILAN FILTER & DATA REKAP PIUTANG PER KOMPONEN (DIOPTIMASI)
+     * TAMPILAN FILTER & DATA REKAP PIUTANG PER KOMPONEN (SUPER CEPAT + AJAX)
      */
     public function recapRec(Request $request)
     {
-        $year = $request->input('year', date('Y'));
+        $year     = $request->input('year', date('Y'));
         $fpayitem = $request->input('fpayitem', 'all');
-        $isFilter = $request->has('filter');
+        $isFilter = $request->has('filter') || $request->ajax();
+
+        if ($request->ajax()) {
+            $baseQuery = $this->buildRecapRecQuery($year, $fpayitem);
+
+            // Hitung Grand Total langsung dari subquery agregasi tanpa join nama siswa & kelas
+            $grandTotal = DB::query()
+                ->fromSub($this->buildRecapRecAggregateSub($year, $fpayitem), 'agg')
+                ->sum('payment');
+
+            $receivables = $baseQuery
+                ->orderBy('u.fullname', 'asc')
+                ->orderBy('p.id', 'asc')
+                ->paginate(20)
+                ->withQueryString();
+
+            return view('fincom.payment._recaprec_table', compact('receivables', 'grandTotal'));
+        }
 
         $payitems = DB::table('sis_payitem')
             ->select('id', 'title')
@@ -1085,44 +1102,8 @@ if (empty($year) || $year === 'all') {
             ->get();
 
         $receivables = collect();
-        $grandTotal = 0;
-
-        if ($isFilter) {
-            $startDate = $year . '-01-01';
-            $endDate = $year . '-12-31';
-
-            $query = DB::table('sis_receivable as r')
-                ->join('sis_user as u', 'u.id', '=', 'r.user_id')
-                ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
-                ->leftJoin('sis_v_classuser as cu', 'cu.user_id', '=', 'r.user_id')
-                ->select(
-                    'u.fullname',
-                    'p.title as komponen',
-                    'r.user_id',
-                    'r.payitem_id',
-                    DB::raw('MAX(cu.class_title) as class'),
-                    DB::raw('MAX(r.ref_no) as ref_no'),
-                    DB::raw('MAX(r.note) as note'),
-                    DB::raw('MAX(r.tdate) as tdate'),
-                    DB::raw('SUM(r.debit) - SUM(r.credit) as payment')
-                )
-                ->whereDate('r.tdate', '>=', $startDate)
-                ->whereDate('r.tdate', '<=', $endDate);
-
-            if ($fpayitem !== 'all') {
-                $query->where('r.payitem_id', $fpayitem);
-            }
-
-            $query->groupBy('r.payitem_id', 'r.user_id', 'u.fullname', 'p.title')
-                  ->havingRaw('SUM(r.debit) - SUM(r.credit) > 0');
-
-            $queryForTotal = clone $query;
-            $grandTotal = DB::query()->fromSub($queryForTotal, 'sub')->sum('payment');
-
-            $receivables = $query->orderBy('u.fullname', 'asc')->paginate(20)->withQueryString();
-        }
-
-        $page_title = "Rekap Piutang Per Komponen";
+        $grandTotal  = 0;
+        $page_title  = "Rekap Piutang Per Komponen";
 
         return view('fincom.payment.recaprec', compact(
             'year', 'fpayitem', 'payitems', 'page_title', 'receivables', 'grandTotal', 'isFilter'
@@ -1134,39 +1115,14 @@ if (empty($year) || $year === 'all') {
      */
     public function printRecapRec(Request $request)
     {
-        $year = $request->input('year', date('Y'));
+        $year     = $request->input('year', date('Y'));
         $fpayitem = $request->input('fpayitem', 'all');
 
-        $startDate = $year . '-01-01';
-        $endDate = $year . '-12-31';
+        $receivables = $this->buildRecapRecQuery($year, $fpayitem)
+            ->orderBy('u.fullname', 'asc')
+            ->orderBy('p.id', 'asc')
+            ->get();
 
-        $query = DB::table('sis_receivable as r')
-            ->join('sis_user as u', 'u.id', '=', 'r.user_id')
-            ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
-            ->leftJoin('sis_v_classuser as cu', 'cu.user_id', '=', 'r.user_id')
-            ->select(
-                'u.fullname',
-                'p.title as komponen',
-                'r.user_id',
-                'r.payitem_id',
-                DB::raw('MAX(cu.class_title) as class'),
-                DB::raw('MAX(r.ref_no) as ref_no'),
-                DB::raw('MAX(r.note) as note'),
-                DB::raw('MAX(r.tdate) as tdate'),
-                DB::raw('SUM(r.debit) - SUM(r.credit) as payment')
-            )
-            ->whereDate('r.tdate', '>=', $startDate)
-            ->whereDate('r.tdate', '<=', $endDate);
-
-        if ($fpayitem !== 'all') {
-            $query->where('r.payitem_id', $fpayitem);
-        }
-
-        $query->groupBy('r.payitem_id', 'r.user_id', 'u.fullname', 'p.title')
-              ->havingRaw('SUM(r.debit) - SUM(r.credit) > 0')
-              ->orderBy('u.fullname', 'asc');
-
-        $receivables = $query->get();
         $grandTotal = $receivables->sum('payment');
 
         $payitemName = "Semua Komponen";
@@ -1180,6 +1136,75 @@ if (empty($year) || $year === 'all') {
         return view('fincom.payment.p_recaprec', compact(
             'year', 'payitemName', 'page_title', 'receivables', 'grandTotal'
         ));
+    }
+
+    /**
+     * PRIVATE HELPER 1: Subquery Agregasi Murni di sis_receivable (Ramah Index & Tanpa Duplikasi Join)
+     */
+    private function buildRecapRecAggregateSub($year, $fpayitem)
+    {
+        $startDate = sprintf('%04d-01-01', (int) $year);
+        $endDate   = sprintf('%04d-12-31', (int) $year);
+
+        $agg = DB::table('sis_receivable as r')
+            ->join('sis_payitem as p', 'p.id', '=', 'r.payitem_id')
+            ->select(
+                'r.user_id',
+                'r.payitem_id',
+                DB::raw('MAX(r.ref_no) as ref_no'),
+                DB::raw('MAX(r.note) as note'),
+                DB::raw('MAX(r.tdate) as tdate'),
+                DB::raw('(COALESCE(SUM(r.debit), 0) - COALESCE(SUM(r.credit), 0)) as payment')
+            )
+            ->whereBetween('r.tdate', [$startDate, $endDate])
+            ->where('p.payitem_user', 'student')
+            ->where(function ($q) {
+                $q->whereNull('r.tstat')
+                  ->orWhere('r.tstat', '!=', 'retur');
+            });
+
+        if ($fpayitem !== 'all' && $fpayitem !== '' && $fpayitem != '0') {
+            $agg->where('r.payitem_id', $fpayitem);
+        }
+
+        return $agg->groupBy('r.payitem_id', 'r.user_id')
+                   ->havingRaw('(COALESCE(SUM(r.debit), 0) - COALESCE(SUM(r.credit), 0)) > 0');
+    }
+
+    /**
+     * PRIVATE HELPER 2: Gabungkan Hasil Agregasi dengan Nama Siswa, Komponen, & Kelas Reguler Terakhir
+     */
+    private function buildRecapRecQuery($year, $fpayitem)
+    {
+        $aggSub = $this->buildRecapRecAggregateSub($year, $fpayitem);
+
+        $latestRegulerClassSub = DB::table('sis_class_user as cu_sub')
+            ->join('sis_class_list as cl_sub', 'cu_sub.class_list_id', '=', 'cl_sub.id')
+            ->join('sis_ctype as ct_sub', 'cl_sub.ctype_id', '=', 'ct_sub.id')
+            ->where('ct_sub.title', 'REGULER')
+            ->select('cu_sub.user_id', DB::raw('MAX(cu_sub.id) as latest_cu_id'))
+            ->groupBy('cu_sub.user_id');
+
+        return DB::query()
+            ->fromSub($aggSub, 'rec')
+            ->join('sis_user as u', 'u.id', '=', 'rec.user_id')
+            ->join('sis_payitem as p', 'p.id', '=', 'rec.payitem_id')
+            ->leftJoinSub($latestRegulerClassSub, 'lcu', function ($join) {
+                $join->on('rec.user_id', '=', 'lcu.user_id');
+            })
+            ->leftJoin('sis_class_user as cu', 'lcu.latest_cu_id', '=', 'cu.id')
+            ->leftJoin('sis_class_list as cl', 'cu.class_list_id', '=', 'cl.id')
+            ->select(
+                'u.fullname',
+                'p.title as komponen',
+                'rec.user_id',
+                'rec.payitem_id',
+                'cl.title as class',
+                'rec.ref_no',
+                'rec.note',
+                'rec.tdate',
+                'rec.payment'
+            );
     }
 
     /**
