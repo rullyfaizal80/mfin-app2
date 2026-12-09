@@ -21,7 +21,7 @@
 </style>
 
 <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
-    <h1 class="h2">Tabungan Siswa & Guru</h1>
+    <h1 class="h2">Daftar Transaksi</h1>
     <div class="btn-toolbar mb-2 mb-md-0">
         <a href="{{ route('savings.create_new') }}" class="btn btn-sm btn-success me-2">
             <i class="bi bi-arrow-down-circle"></i> Setoran
@@ -66,9 +66,7 @@
 {{-- DIV 2 (BAWAH): SEARCH NAMA DI ATAS TABEL --}}
 <div class="card shadow-sm">
     <div class="card-header bg-white py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2" id="search-box">
-        <span class="fw-bold small text-secondary">
-            <i class="bi bi-people-fill me-1"></i> Daftar Nasabah Tabungan
-        </span>
+        
         <div class="input-group input-group-sm" style="max-width: 320px;">
             <span class="input-group-text bg-white text-muted" id="search-icon" style="cursor: default;">
                 <i class="bi bi-search"></i>
