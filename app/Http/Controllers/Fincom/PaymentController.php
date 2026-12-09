@@ -1207,12 +1207,12 @@ if (empty($year) || $year === 'all') {
             );
     }
 
-    /**
+   /**
      * MODUL JEMPUTAN
      */
     public function jemputan(Request $request)
     {
-        $classId = DB::table('sis_option')->where('option_name', 'jemputan_class_id')->value('option_value');
+        $classId   = DB::table('sis_option')->where('option_name', 'jemputan_class_id')->value('option_value');
         $payitemId = DB::table('sis_option')->where('option_name', 'jemputan_payitem_id')->value('option_value');
 
         if (!$classId || !$payitemId) {
@@ -1224,26 +1224,24 @@ if (empty($year) || $year === 'all') {
             try {
                 if ($request->has('save')) {
                     foreach ($request->input('def', []) as $cuId => $val) {
-                        $nominal = (float) str_replace('.', '', $val);
+                        $nominal = (float) preg_replace('/[^0-9]/', '', $val);
                         DB::table('sis_class_user')->where('id', $cuId)->update(['jemp_def' => $nominal]);
                     }
                     $msg = 'Default Jemputan berhasil disimpan.';
-                }
-                elseif ($request->has('calc')) {
+                } elseif ($request->has('calc')) {
                     $percent = (float) $request->input('percent', 100);
                     foreach ($request->input('def', []) as $cuId => $val) {
-                        $nominal = (float) str_replace('.', '', $val);
-                        $act = $nominal * ($percent / 100);
+                        $nominal = (float) preg_replace('/[^0-9]/', '', $val);
+                        $act = round($nominal * ($percent / 100));
                         DB::table('sis_class_user')->where('id', $cuId)->update(['jemp_act' => $act]);
                     }
                     $msg = 'Nilai Aktual Jemputan berhasil dihitung.';
-                }
-                elseif ($request->has('sync')) {
-                    $acts = $request->input('act', []);
+                } elseif ($request->has('sync')) {
+                    $acts  = $request->input('act', []);
                     $users = $request->input('user', []);
                     foreach ($acts as $cuId => $val) {
                         if (isset($users[$cuId])) {
-                            $nominal = (float) str_replace('.', '', $val);
+                            $nominal = (float) preg_replace('/[^0-9]/', '', $val);
                             DB::table('sis_userpayitem')
                                 ->where('user_id', $users[$cuId])
                                 ->where('payitem_id', $payitemId)
@@ -1254,7 +1252,7 @@ if (empty($year) || $year === 'all') {
                 }
 
                 DB::commit();
-                return redirect()->route('fincom.payment.jemputan')->with('success', $msg);
+                return redirect()->route('fincom.payment.jemputan')->with('success', $msg ?? 'Proses berhasil.');
 
             } catch (\Exception $e) {
                 DB::rollBack();
@@ -1262,12 +1260,32 @@ if (empty($year) || $year === 'all') {
             }
         }
 
+        // Ambil 1 kelas REGULER terakhir per siswa (anti duplikat & tidak tertimpa kelas JEMPUTAN)
+        $latestRegulerClassSub = DB::table('sis_class_user as cu_sub')
+            ->join('sis_class_list as cl_sub', 'cu_sub.class_list_id', '=', 'cl_sub.id')
+            ->join('sis_ctype as ct_sub', 'cl_sub.ctype_id', '=', 'ct_sub.id')
+            ->where('ct_sub.title', 'REGULER')
+            ->select('cu_sub.user_id', DB::raw('MAX(cu_sub.id) as latest_cu_id'))
+            ->groupBy('cu_sub.user_id');
+
         $jemps = DB::table('sis_class_user as cu')
             ->join('sis_user as u', 'cu.user_id', '=', 'u.id')
-            ->leftJoin('sis_v_classuser as vc', 'u.id', '=', 'vc.user_id')
-            ->select('u.fullname', 'cu.user_id', 'cu.jemp_def', 'cu.jemp_act', 'cu.updated', 'cu.id as classuser_id', 'vc.class_title')
+            ->leftJoinSub($latestRegulerClassSub, 'lcu', function ($join) {
+                $join->on('u.id', '=', 'lcu.user_id');
+            })
+            ->leftJoin('sis_class_user as cu_reg', 'lcu.latest_cu_id', '=', 'cu_reg.id')
+            ->leftJoin('sis_class_list as cl_reg', 'cu_reg.class_list_id', '=', 'cl_reg.id')
+            ->select(
+                'u.fullname',
+                'cu.user_id',
+                'cu.jemp_def',
+                'cu.jemp_act',
+                'cu.updated',
+                'cu.id as classuser_id',
+                'cl_reg.title as class_title'
+            )
             ->where('cu.class_list_id', $classId)
-            ->orderBy('vc.class_title', 'asc')
+            ->orderBy('cl_reg.title', 'asc')
             ->orderBy('u.fullname', 'asc')
             ->get();
 
@@ -1279,7 +1297,7 @@ if (empty($year) || $year === 'all') {
      */
     public function catering(Request $request)
     {
-        $classId = DB::table('sis_option')->where('option_name', 'catering_class_id')->value('option_value');
+        $classId   = DB::table('sis_option')->where('option_name', 'catering_class_id')->value('option_value');
         $payitemId = DB::table('sis_option')->where('option_name', 'catering_payitem_id')->value('option_value');
 
         if (!$classId || !$payitemId) {
@@ -1291,26 +1309,24 @@ if (empty($year) || $year === 'all') {
             try {
                 if ($request->has('save')) {
                     foreach ($request->input('def', []) as $cuId => $val) {
-                        $nominal = (float) str_replace('.', '', $val);
+                        $nominal = (float) preg_replace('/[^0-9]/', '', $val);
                         DB::table('sis_class_user')->where('id', $cuId)->update(['cat_def' => $nominal]);
                     }
                     $msg = 'Default Katering (Harian) berhasil disimpan.';
-                }
-                elseif ($request->has('calc')) {
+                } elseif ($request->has('calc')) {
                     $days = (float) $request->input('days', 20);
                     foreach ($request->input('def', []) as $cuId => $val) {
-                        $nominal = (float) str_replace('.', '', $val);
-                        $act = $nominal * $days;
+                        $nominal = (float) preg_replace('/[^0-9]/', '', $val);
+                        $act = round($nominal * $days);
                         DB::table('sis_class_user')->where('id', $cuId)->update(['cat_act' => $act]);
                     }
                     $msg = 'Nilai Aktual Katering berhasil dihitung.';
-                }
-                elseif ($request->has('sync')) {
-                    $acts = $request->input('act', []);
+                } elseif ($request->has('sync')) {
+                    $acts  = $request->input('act', []);
                     $users = $request->input('user', []);
                     foreach ($acts as $cuId => $val) {
                         if (isset($users[$cuId])) {
-                            $nominal = (float) str_replace('.', '', $val);
+                            $nominal = (float) preg_replace('/[^0-9]/', '', $val);
                             DB::table('sis_userpayitem')
                                 ->where('user_id', $users[$cuId])
                                 ->where('payitem_id', $payitemId)
@@ -1321,7 +1337,7 @@ if (empty($year) || $year === 'all') {
                 }
 
                 DB::commit();
-                return redirect()->route('fincom.payment.catering')->with('success', $msg);
+                return redirect()->route('fincom.payment.catering')->with('success', $msg ?? 'Proses berhasil.');
 
             } catch (\Exception $e) {
                 DB::rollBack();
@@ -1329,12 +1345,32 @@ if (empty($year) || $year === 'all') {
             }
         }
 
+        // Ambil 1 kelas REGULER terakhir per siswa (anti duplikat & tidak tertimpa kelas CATERING)
+        $latestRegulerClassSub = DB::table('sis_class_user as cu_sub')
+            ->join('sis_class_list as cl_sub', 'cu_sub.class_list_id', '=', 'cl_sub.id')
+            ->join('sis_ctype as ct_sub', 'cl_sub.ctype_id', '=', 'ct_sub.id')
+            ->where('ct_sub.title', 'REGULER')
+            ->select('cu_sub.user_id', DB::raw('MAX(cu_sub.id) as latest_cu_id'))
+            ->groupBy('cu_sub.user_id');
+
         $caterings = DB::table('sis_class_user as cu')
             ->join('sis_user as u', 'cu.user_id', '=', 'u.id')
-            ->leftJoin('sis_v_classuser as vc', 'u.id', '=', 'vc.user_id')
-            ->select('u.fullname', 'cu.user_id', 'cu.cat_def', 'cu.cat_act', 'cu.updated', 'cu.id as classuser_id', 'vc.class_title')
+            ->leftJoinSub($latestRegulerClassSub, 'lcu', function ($join) {
+                $join->on('u.id', '=', 'lcu.user_id');
+            })
+            ->leftJoin('sis_class_user as cu_reg', 'lcu.latest_cu_id', '=', 'cu_reg.id')
+            ->leftJoin('sis_class_list as cl_reg', 'cu_reg.class_list_id', '=', 'cl_reg.id')
+            ->select(
+                'u.fullname',
+                'cu.user_id',
+                'cu.cat_def',
+                'cu.cat_act',
+                'cu.updated',
+                'cu.id as classuser_id',
+                'cl_reg.title as class_title'
+            )
             ->where('cu.class_list_id', $classId)
-            ->orderBy('vc.class_title', 'asc')
+            ->orderBy('cl_reg.title', 'asc')
             ->orderBy('u.fullname', 'asc')
             ->get();
 
