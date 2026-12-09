@@ -4,190 +4,223 @@
     <meta charset="UTF-8">
     <title>Laporan Tabungan - {{ $identity['fullname'] }}</title>
     <style>
-        /* --- RESET & GAYA UMUM --- */
         body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f4f6f9; 
-            color: #333;
+            font-family: Arial, sans-serif;
+            font-size: 12px;
+            color: #000;
             margin: 0;
-            padding: 20px 0;
+            padding: 20px;
+            background-color: #f4f6f9;
             line-height: 1.3;
         }
 
-        /* Container Kertas */
-        .container {
-            width: 95%; 
-            max-width: 1200px;
+        .sheet {
+            width: 210mm;
+            min-height: 297mm;
             margin: 0 auto;
-            background-color: #fff;
-            padding: 30px;
-            box-shadow: 0 0 15px rgba(0,0,0,0.1);
-            border-radius: 8px;
+            background: #fff;
+            padding: 15mm;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+            border: 1px solid #ccc;
+            box-sizing: border-box;
         }
 
-        /* ================================
-           HEADER DIPERKECIL
-        ================================= */
-        .header-container {
+        /* HEADER YAYASAN (SAMA DENGAN PRINT PAYMENT) */
+        .header-wrapper {
+            border-bottom: 3px solid #000;
+            margin-bottom: 20px;
+            padding-bottom: 12px;
             text-align: center;
-            margin-bottom: 10px;          /* dari 20 */
-            border-bottom: 1px solid #eee;
-            padding-bottom: 5px;           /* dari 10 */
         }
-        .header-logo { 
-            width: 70px;                   /* dari 70 */
-            height: auto; 
-            /*margin-bottom: 3px;*/ 
+        .header-content {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 15px;
+            text-align: left;
         }
-        .header h2 { 
-            margin: 0; 
-            font-size: 16px;               /* dari 18 */
-            font-weight: 700; 
-            color: #2c3e50; 
-            text-transform: uppercase; 
+        .header-logo {
+            width: 55px;
+            height: auto;
+            flex-shrink: 0;
         }
-        .header-meta { font-size: 11px; color: #777; margin-top: 2px; }
+        .header-text h2 {
+            margin: 0;
+            font-size: 20px;
+            font-weight: 800;
+            text-transform: uppercase;
+            line-height: 1.2;
+        }
+        .header-text p {
+            margin: 3px 0 0 0;
+            font-size: 13px;
+            color: #444;
+            font-weight: bold;
+        }
 
-        /* Info Siswa */
-        .info-table { width: 100%; margin-bottom: 15px; font-size: 12px; border: none; }
-        .info-table td { padding: 2px 0; vertical-align: top; border: none; }
-        .label { color: #666; width: 130px; }
+        /* INFO NASABAH */
+        .info-table { width: 100%; border-collapse: collapse; margin-bottom: 15px; font-size: 12px; }
+        .info-table td { padding: 3px 0; vertical-align: top; border: none; }
+        .label { width: 120px; font-weight: bold; }
         .colon { width: 15px; text-align: center; }
-        .value { font-weight: 600; color: #000; }
 
-        /* ================================
-           TABEL DIPERBAIKI
-        ================================= */
+        /* TABEL DATA */
         .data-table {
             width: 100%;
             border-collapse: collapse;
             font-size: 11px;
             margin-top: 5px;
-            /* table-layout: fixed; /* agar stabil saat print */
         }
-
-        /* Header Tabel */
         .data-table th {
-            background-color: #f8f9fa !important;
-            color: #495057;
-            font-weight: 700;
+            background-color: #f0f0f0;
+            color: #000;
+            font-weight: bold;
             text-transform: uppercase;
             font-size: 10px;
-            padding: 6px 4px;
-            border-top: 2px solid #dee2e6;
-            border-bottom: 2px solid #dee2e6;
-            white-space: nowrap;
-        }
-
-        /* Kolom nomor & kolom referensi diperbaiki */
-        .data-table th:nth-child(1) {
-            width: 22px !important;      /* Kolom No lebih kecil */
-        }
-        .data-table th:nth-child(2) {
-            width: 30% !important;       /* Referensi lebih besar */
-        }
-
-        /* Isi Tabel */
-        .data-table td {
-            padding: 4px 4px; 
-            border-bottom: 1px solid #eee;
+            padding: 7px 5px;
+            border: 1px solid #333;
             vertical-align: middle;
-            overflow: hidden;
-            text-overflow: ellipsis;
             white-space: nowrap;
         }
+        .data-table td {
+            padding: 6px 5px;
+            border: 1px solid #333;
+            vertical-align: top;
+        }
 
-        /* Helper Classes */
+        /* BARIS KHUSUS */
+        .saldo-row td {
+            background-color: #e9ecef;
+            font-weight: bold;
+            border: 1px solid #333;
+            padding: 6px 5px;
+        }
+        .footer-total td {
+            background-color: #f0f0f0;
+            border: 1px solid #333;
+            font-weight: bold;
+            padding: 7px 5px;
+            font-size: 11px;
+        }
+
+        /* UTILS */
         .nowrap { white-space: nowrap; }
         .text-right { text-align: right; }
         .text-center { text-align: center; }
         .text-bold { font-weight: bold; }
         .text-green { color: #198754 !important; }
         .text-red { color: #dc3545 !important; }
-        .text-gray { color: #ccc !important; }
+        .text-gray { color: #999 !important; }
 
-        /* Baris Khusus */
-        .saldo-row td { background-color: #e9ecef !important; font-weight: bold; color: #495057; border-bottom: 1px solid #dee2e6; }
-        .footer-total td { background-color: #f8f9fa !important; border-top: 2px solid #dee2e6; border-bottom: 2px solid #dee2e6; font-weight: bold; padding: 8px 4px; font-size: 11px; }
-
-        /* Zebra Striping */
-        .data-table tbody tr:nth-child(even) { background-color: #fcfcfc !important; }
-
-        /* Tombol Cetak */
-        .action-bar { text-align: right; margin-bottom: 10px; width: 95%; margin-left: auto; margin-right: auto; }
-        .btn-print {
-            background-color: #0d6efd; color: white; border: none; padding: 8px 16px;
-            border-radius: 50px; cursor: pointer; font-size: 12px; box-shadow: 0 4px 6px rgba(13, 110, 253, 0.2);
+        /* TOMBOL AKSI */
+        .no-print {
+            width: 210mm;
+            margin: 0 auto 15px auto;
+            text-align: right;
         }
-        .btn-print:hover { background-color: #0b5ed7; }
+        .btn-action {
+            padding: 6px 15px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            color: white;
+            font-weight: bold;
+            margin-left: 5px;
+        }
 
-        /* --- PENGATURAN CETAK --- */
         @media print {
-            @page { size: A4; margin: 10mm 5mm; }
-            body { background-color: white; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-            .container { width: 100%; max-width: 100%; box-shadow: none; padding: 0; margin: 0; }
-            .action-bar, .no-print { display: none; }
-            .data-table th, .data-table td { border-bottom: 1px solid #ddd !important; }
-            .data-table th { border-top: 2px solid #ccc !important; }
+            @page { size: A4 portrait; margin: 10mm; }
+            body { background-color: #fff; padding: 0; }
+            .no-print { display: none; }
+            .sheet { box-shadow: none; border: none; margin: 0; width: 100%; padding: 0; }
+            .data-table th, .saldo-row td, .footer-total td {
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+            }
         }
     </style>
 </head>
 <body>
 
-    <div class="action-bar no-print">
-        <button onclick="window.print()" class="btn-print">🖨️ Cetak Laporan</button>
+    @php
+        $namaBulan = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'
+        ];
+        $waktuCetak = \Carbon\Carbon::now('Asia/Jakarta');
+        $tanggalCetakId = $waktuCetak->format('d') . ' ' . $namaBulan[(int) $waktuCetak->format('n')] . ' ' . $waktuCetak->format('Y, H:i');
+
+        // Format label periode secara dinamis
+        if (!empty($ffrom) && !empty($fto)) {
+            $periodeLabel = date('d M Y', strtotime($ffrom)) . ' s/d ' . date('d M Y', strtotime($fto));
+        } elseif (!empty($ffrom)) {
+            $periodeLabel = 'Mulai ' . date('d M Y', strtotime($ffrom));
+        } elseif (!empty($fto)) {
+            $periodeLabel = 's/d ' . date('d M Y', strtotime($fto));
+        } else {
+            $periodeLabel = 'Semua Transaksi';
+        }
+    @endphp
+
+    {{-- Tombol Aksi (Tidak ikut tercetak) --}}
+    <div class="no-print">
+        <button onclick="window.print()" class="btn-action" style="background: #0d6efd;">🖨️ Cetak Laporan</button>
+        <button onclick="window.close()" class="btn-action" style="background: #6c757d;">Tutup</button>
     </div>
 
-    <div class="container">
-        
-        <div class="header-container">
-            <img src="{{ asset('images/logo.jpg') }}" alt="Logo" class="header-logo" onerror="this.style.display='none'">
-            <h3>TRANSAKSI TABUNGAN</h3>
-            <div style="font-size: 10px; color: #777; margin-top: 5px;">
-    Dicetak oleh: {{ session('fullname', 'Admin') }} | 
-    Tanggal: {{ \Carbon\Carbon::now('Asia/Jakarta')->translatedFormat('d F Y, H:i') }} WIB
-</div>
+    <div class="sheet">
+        {{-- Header Yayasan di Tengah Halaman dengan Logo di Sebelah Tulisan --}}
+        <div class="header-wrapper">
+            <div class="header-content">
+                <img src="{{ asset('images/logo.jpg') }}" alt="Logo" class="header-logo" onerror="this.style.display='none'">
+                <div class="header-text">
+                    <h2>Yayasan Fathul Huda Bandung</h2>
+                    <p>Jl. Cikadut 252 Bandung 40194 Telp. 022-7212600</p>
+                </div>
+            </div>
         </div>
 
+        {{-- Judul Laporan --}}
+        <div style="text-align: center; margin-bottom: 20px;">
+            <h3 style="margin: 0; text-decoration: underline; text-transform: uppercase;">LAPORAN MUTASI TABUNGAN</h3>
+        </div>
+
+        {{-- Info Nasabah & Periode --}}
         <table class="info-table">
             <tr>
                 <td class="label">Nama Nasabah</td>
                 <td class="colon">:</td>
-                <td class="value">{{ $identity['fullname'] }}</td>
+                <td><strong>{{ $identity['fullname'] }}</strong></td>
                 
-                <td class="label" style="text-align: right;">Periode</td>
-                <td class="colon">:</td>
-                <td class="value" style="width: 30%; text-align: right;">
-                    {{ date('d M Y', strtotime($ffrom)) }} s/d {{ date('d M Y', strtotime($fto)) }}
+                <td style="text-align: right; font-weight: bold;">Periode :</td>
+                <td style="width: 28%; text-align: right;">
+                    {{ $periodeLabel }}
                 </td>
             </tr>
             <tr>
                 <td class="label">Keterangan</td>
                 <td class="colon">:</td>
-                <td class="value">{{ $identity['other'] }}</td>
+                <td colspan="3">{{ $identity['other'] ?: '-' }}</td>
             </tr>
         </table>
 
+        {{-- Tabel Mutasi --}}
         <table class="data-table">
             <thead>
                 @php $current_balance = $saldo_pindahan; @endphp
                 <tr class="saldo-row">
-                    <td colspan="6" class="text-right">SALDO AWAL (PINDAHAN)</td>
-                    <td class="text-right">{{ number_format($current_balance, 0, ',', '.') }}</td>
+                    <td colspan="6" class="text-right">SALDO AWAL (PINDAHAN) :</td>
+                    <td class="text-right nowrap">{{ number_format($current_balance, 0, ',', '.') }}</td>
                 </tr>
                 <tr>
-                    {{-- 
-                        REVISI LEBAR KOLOM:
-                        - No: style="width: 30px" (FIXED PIXEL) -> Sangat sempit
-                        - Ref: 23% (Ditambah dari sisa No)
-                    --}}
-                    <th style="width: 30px;" class="text-center">No</th>
-                    <th width="23%">No Referensi</th>
-                    <th width="10%" class="text-center">Tanggal</th>
-                    <th>Keterangan</th> 
-                    <th width="11%" class="text-right">Setor</th>
-                    <th width="11%" class="text-right">Tarik</th>
-                    <th width="12%" class="text-right">Saldo</th>
+                    <th width="4%" class="text-center">No</th>
+                    <th width="20%" class="text-center">No Referensi</th>
+                    <th width="11%" class="text-center">Tanggal</th>
+                    <th>Keterangan</th>
+                    <th width="12%" class="text-center">Setor (Rp)</th>
+                    <th width="12%" class="text-center">Tarik (Rp)</th>
+                    <th width="13%" class="text-center">Saldo (Rp)</th>
                 </tr>
             </thead>
             <tbody>
@@ -196,37 +229,38 @@
                     $total_tarik = 0;
                 @endphp
 
-                @foreach($transactions as $index => $row)
+                @forelse($transactions as $index => $row)
                     @php
                         $current_balance += ($row->credit - $row->debit);
                         $total_setor += $row->credit;
                         $total_tarik += $row->debit;
                     @endphp
                     <tr>
-                        <td class="text-center" style="padding-left: 0; padding-right: 0;">{{ $index + 1 }}</td>
-                        
-                        {{-- Ref No: Font monospace kecil --}}
-                        <td class="nowrap" style="font-family: monospace; font-size: 10px;">{{ $row->ref_no }}</td>
-                        
-                        <td class="text-center nowrap">{{ date('d-m-Y', strtotime($row->tdate)) }}</td>
-                        
-                        <td style="white-space: normal;">{{ $row->note }}</td>
-                        
-                        <td class="text-right nowrap {{ $row->credit > 0 ? 'text-green' : 'text-gray' }}">
+                        <td class="text-center">{{ $index + 1 }}</td>
+                        <td class="nowrap" style="font-size: 10px;">{{ $row->ref_no }}</td>
+                        <td class="text-center nowrap">{{ date('d/m/Y', strtotime($row->tdate)) }}</td>
+                        <td>{{ $row->note ?: '-' }}</td>
+                        <td class="text-right nowrap {{ $row->credit > 0 ? 'text-green text-bold' : 'text-gray' }}">
                             {{ $row->credit > 0 ? number_format($row->credit, 0, ',', '.') : '-' }}
                         </td>
-                        <td class="text-right nowrap {{ $row->debit > 0 ? 'text-red' : 'text-gray' }}">
+                        <td class="text-right nowrap {{ $row->debit > 0 ? 'text-red text-bold' : 'text-gray' }}">
                             {{ $row->debit > 0 ? number_format($row->debit, 0, ',', '.') : '-' }}
                         </td>
                         <td class="text-right text-bold nowrap">
                             {{ number_format($current_balance, 0, ',', '.') }}
                         </td>
                     </tr>
-                @endforeach
+                @empty
+                    <tr>
+                        <td colspan="7" class="text-center" style="padding: 20px;">
+                            Tidak ada transaksi tabungan pada periode ini.
+                        </td>
+                    </tr>
+                @endforelse
             </tbody>
             <tfoot>
                 <tr class="footer-total">
-                    <td colspan="4" class="text-right">TOTAL MUTASI</td>
+                    <td colspan="4" class="text-right">TOTAL MUTASI :</td>
                     <td class="text-right text-green nowrap">{{ number_format($total_setor, 0, ',', '.') }}</td>
                     <td class="text-right text-red nowrap">{{ number_format($total_tarik, 0, ',', '.') }}</td>
                     <td class="text-right text-bold nowrap" style="background-color: #e2e6ea !important;">{{ number_format($current_balance, 0, ',', '.') }}</td>
@@ -234,10 +268,11 @@
             </tfoot>
         </table>
 
-        <div style="margin-top: 20px; border-top: 1px dashed #ccc; padding-top: 5px; font-size: 9px; color: #999; text-align: center;">
-            MIMHa Finance - {{ date('Y') }}
+        {{-- Footer Info Pencetak --}}
+        <div style="margin-top: 50px; font-size: 10px; color: #555; text-align: right; border-top: 1px dashed #ccc; padding-top: 5px;">
+            Dicetak oleh: {{ Auth::user()->fullname ?? session('fullname') ?? session('user_name') ?? 'Petugas' }} | 
+            Tanggal: {{ $tanggalCetakId }} WIB
         </div>
-
     </div>
 
 </body>

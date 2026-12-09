@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 
 class SavingsController extends Controller
 {
@@ -368,14 +369,12 @@ class SavingsController extends Controller
      */
     public function show(Request $request, $user_id)
     {
-        // 1. Ambil Data User
         $user = DB::table('sis_user')->where('id', $user_id)->first();
         if (!$user) return redirect()->route('savings.index')->with('error', 'Data tidak ditemukan.');
 
         $ffrom = $request->query('ffrom'); 
-        $fto = $request->query('fto');
+        $fto   = $request->query('fto');
 
-        // 2. Query Dasar untuk Transaksi
         $query = DB::table('sis_receivable as r')
             ->join('sis_payitem as p', 'r.payitem_id', '=', 'p.id')
             ->where('r.user_id', $user_id)
@@ -387,40 +386,30 @@ class SavingsController extends Controller
                   ->whereDate('r.tdate', '<=', $fto);
         }
 
-        // [PERUBAHAN] Gunakan paginate(20) bukan get()
-        // withQueryString() penting agar filter tanggal tidak hilang saat pindah halaman
         $transactions = $query->orderBy('r.tdate', 'desc')
                               ->orderBy('r.id', 'desc')
                               ->paginate(20)
                               ->withQueryString();
 
-        // 3. Hitung Total Saldo Akhir (Tetap hitung dari SEMUA data user ini)
-        // Query ini terpisah agar angkanya tetap Saldo Total, bukan saldo per halaman
-        $summaryQuery = DB::table('sis_receivable as r')
+        $summary = DB::table('sis_receivable as r')
             ->join('sis_payitem as p', 'r.payitem_id', '=', 'p.id')
             ->where('r.user_id', $user_id)
-            ->where('p.payitem_type', 'saving');
-            
-        // Jika ada filter tanggal, saldo yang tampil menyesuaikan filter atau tetap total semua?
-        // Biasanya saldo adalah "Saldo Akhir" (Semua Waktu). 
-        // Tapi jika ingin melihat mutasi periode ini, filter tanggal di query saldo bisa diaktifkan.
-        // Untuk saat ini kita biarkan hitung total SEMUA waktu (Saldo Real).
-        
-        $summary = $summaryQuery->select(DB::raw('SUM(credit) - SUM(debit) as saldo_akhir_total'))
-                                ->first();
+            ->where('p.payitem_type', 'saving')
+            ->select(DB::raw('SUM(credit) - SUM(debit) as saldo_akhir_total'))
+            ->first();
 
         return view('admin.savings.show', [
-            'user' => $user,
+            'user'         => $user,
             'transactions' => $transactions,
-            'ffrom' => $ffrom,
-            'fto' => $fto,
-            'saldo_total' => $summary->saldo_akhir_total ?? 0
+            'ffrom'        => $ffrom,
+            'fto'          => $fto,
+            'saldo_total'  => $summary->saldo_akhir_total ?? 0
         ]);
     }
 
     public function createDeposit()
     {
-        $this->checkApprovalSaving(); // Logika CI2 termuat di sini
+        $this->checkApprovalSaving();
         return $this->showForm('credit', 'Setoran Tabungan');
     }
 
@@ -429,6 +418,9 @@ class SavingsController extends Controller
         return $this->showForm('debit', 'Penarikan Tabungan');
     }
 
+    /**
+     * HAPUS TRANSAKSI TABUNGAN (OTORISASI ADMINISTRATOR & KADIV - SAMA DENGAN PAYMENT)
+     */
     public function destroy(Request $request, $idtr)
     {
         // 1. Validasi Input Username & Password dari Modal
@@ -437,35 +429,42 @@ class SavingsController extends Controller
             'admin_password' => 'required|string'
         ]);
 
-        // 2. Ambil data Admin berdasarkan username inputan
-        $admin = DB::table('sis_user')
-            ->where('username', $request->admin_username)
-            ->where('is_admin', 'yes')
-            ->where('is_active', 'yes')
+        // 2. Cek Otorisasi: Grup Administrator & Level Kadiv (grade <= 1)
+        $admin = DB::table('sis_user as u')
+            ->join('sis_usergroup as ug', 'u.id', '=', 'ug.user_id')
+            ->join('sis_group as g', 'ug.group_id', '=', 'g.id')
+            ->join('sis_userlevel as ul', 'u.id', '=', 'ul.user_id')
+            ->join('sis_level as l', 'ul.level_id', '=', 'l.id')
+            ->select('u.id', 'u.username', 'u.password', 'u.fullname')
+            ->where('u.username', $request->admin_username)
+            ->where('u.is_active', 'yes')
+            ->where('g.group_name', 'Administrator')
+            ->where('l.grade', '<=', 1)
             ->first();
-        
-        if (!$admin) {
-            return back()->with('error', 'Otorisasi Gagal: Username tidak valid atau bukan administrator.');
-        }
 
-        // 3. Logika Ganda Validasi Password (Bcrypt & MD5)
-        $inputPassword = $request->admin_password;
-        $dbPassword = $admin->password;
+        // 3. Logika Ganda Validasi Password (Bcrypt 60 char & MD5 32 char)
         $isPasswordValid = false;
+        if ($admin) {
+            $inputPassword = $request->admin_password;
+            $dbPassword    = $admin->password;
 
-        if (\Illuminate\Support\Facades\Hash::check($inputPassword, $dbPassword)) {
-            $isPasswordValid = true;
-        } elseif (md5($inputPassword) === $dbPassword) {
-            $isPasswordValid = true;
+            $isBcryptMatch = strlen($dbPassword) === 60 && Hash::check($inputPassword, $dbPassword);
+            $isMd5Match    = strlen($dbPassword) === 32 && md5($inputPassword) === $dbPassword;
+
+            if ($isBcryptMatch || $isMd5Match) {
+                $isPasswordValid = true;
+            }
         }
 
         if (!$isPasswordValid) {
-            return back()->with('error', 'Otorisasi Gagal: Kata sandi Admin tidak valid.');
+            return back()->with('error', 'Username/Password salah atau akun bukan Administrator (Kadiv)!');
         }
 
-        // 4. Eksekusi Hapus Transaksi (Tanpa Cek Tabel Lock)
+        // 4. Eksekusi Hapus Transaksi & Jurnal Akuntansi
         $treceivable = DB::table('sis_treceivable')->where('id', $idtr)->first();
-        if (!$treceivable) return back()->with('error', 'Data tidak ditemukan.');
+        if (!$treceivable) {
+            return back()->with('error', 'Data transaksi tidak ditemukan.');
+        }
 
         try {
             DB::transaction(function () use ($treceivable, $idtr) {
@@ -473,89 +472,82 @@ class SavingsController extends Controller
 
                 // Hapus berdasar relasi TID ke pembukuan
                 if ($tid > 0) {
-                    DB::table('sis_trans')->where('id', $tid)->delete();
                     DB::table('sis_ledger')->where('tid', $tid)->delete();
+                    DB::table('sis_trans')->where('id', $tid)->delete();
                 }
-                
+
                 // Hapus data transaksi anak dan induk
                 DB::table('sis_receivable')->where('treceivable_id', $idtr)->delete();
                 DB::table('sis_treceivable')->where('id', $idtr)->delete();
             });
 
-            return back()->with('success', 'Transaksi berhasil dihapus.');
+            return back()->with('success', 'Transaksi tabungan & jurnal akuntansi berhasil dihapus.');
         } catch (\Exception $e) {
             return back()->with('error', 'Gagal menghapus: ' . $e->getMessage());
         }
     }
 
     /**
-     * CETAK BUKU TABUNGAN (RECAP USER) - FIX PRIORITAS KELAS REGULER
+     * CETAK BUKU TABUNGAN (RECAP USER) - FIX PRIORITAS KELAS REGULER & PERIODE
      */
     public function printRecap(Request $request, $user_id)
     {
-        $awal  = $request->query('ffrom') ?? '1970-01-01';
-        $akhir = $request->query('fto') ?? date('Y-m-d');
+        $ffrom = $request->query('ffrom');
+        $fto   = $request->query('fto');
 
-        // 1. Ambil Data User Utama
         $user = DB::table('sis_user')->where('id', $user_id)->first();
-        
         if (!$user) return redirect()->back()->with('error', 'User tidak ditemukan');
 
         $identity = [];
         $identity['fullname'] = $user->fullname;
 
-        // 2. Logika Identitas
         if ($user->is_student == 'yes') {
-            
-            // A. Ambil NIS
             $studentInfo = DB::table('sis_student')->where('id', $user->id)->first();
             $nis = $studentInfo->nis ?? '-';
 
-            // B. Ambil Kelas (PRIORITAS: REGULER > LAINNYA)
             $lastClass = DB::table('sis_class_user as cu')
                 ->join('sis_class_list as cl', 'cu.class_list_id', '=', 'cl.id')
-                ->leftJoin('sis_ctype as ct', 'cl.ctype_id', '=', 'ct.id') // Join ke Tipe Kelas
+                ->leftJoin('sis_ctype as ct', 'cl.ctype_id', '=', 'ct.id')
                 ->where('cu.user_id', $user_id)
-                // [LOGIKA BARU] Urutkan Prioritas:
-                // 1. Jika tipe REGULER, beri nilai 1 (Paling Atas)
-                // 2. Jika bukan REGULER, beri nilai 2 (Bawah)
                 ->orderByRaw("CASE WHEN ct.title = 'REGULER' THEN 1 ELSE 2 END ASC")
-                // 3. Jika sama-sama Reguler, ambil yang paling baru (tahun ajarannya)
                 ->orderBy('cu.join_start', 'desc')
                 ->select('cl.title as class_name', 'ct.title as type_name')
                 ->first();
 
             $className = $lastClass->class_name ?? '-';
-
-            // Format: Kelas: X / NIS: 123
             $identity['other'] = sprintf("Kelas: %s / NIS: %s", $className, $nis);
-
         } else {
-            // Jika Guru
             $teacherData = DB::table('sis_teacher')->where('iduser', $user_id)->first();
             $nik = $teacherData->nik ?? '-';
-            
-            // Format: NIK: 123
             $identity['other'] = sprintf("NIK: %s", $nik);
         }
 
-        // 3. Hitung Saldo Pindahan
-        $saldoPindahan = DB::table('sis_receivable as r')
-            ->join('sis_payitem as p', 'r.payitem_id', '=', 'p.id')
-            ->where('r.user_id', $user_id)
-            ->where('p.payitem_type', 'saving')
-            ->where('r.tdate', '<', $awal)
-            ->sum(DB::raw('credit - debit'));
+        // Hitung Saldo Pindahan hanya jika filter tanggal awal ($ffrom) diisi
+        $saldoPindahan = 0;
+        if (!empty($ffrom)) {
+            $saldoPindahan = DB::table('sis_receivable as r')
+                ->join('sis_payitem as p', 'r.payitem_id', '=', 'p.id')
+                ->where('r.user_id', $user_id)
+                ->where('p.payitem_type', 'saving')
+                ->whereDate('r.tdate', '<', $ffrom)
+                ->sum(DB::raw('COALESCE(r.credit, 0) - COALESCE(r.debit, 0)'));
+        }
 
-        // 4. Ambil Daftar Transaksi
-        $transactions = DB::table('sis_receivable as r')
+        // Ambil Daftar Transaksi sesuai filter tanggal (jika ada)
+        $transQuery = DB::table('sis_receivable as r')
             ->join('sis_payitem as p', 'r.payitem_id', '=', 'p.id')
             ->where('r.user_id', $user_id)
             ->where('p.payitem_type', 'saving')
-            ->whereDate('r.tdate', '>=', $awal)
-            ->whereDate('r.tdate', '<=', $akhir)
-            ->select('r.*')
-            ->orderBy('r.tdate', 'asc')
+            ->select('r.*');
+
+        if (!empty($ffrom)) {
+            $transQuery->whereDate('r.tdate', '>=', $ffrom);
+        }
+        if (!empty($fto)) {
+            $transQuery->whereDate('r.tdate', '<=', $fto);
+        }
+
+        $transactions = $transQuery->orderBy('r.tdate', 'asc')
             ->orderBy('r.id', 'asc')
             ->get();
 
@@ -563,14 +555,13 @@ class SavingsController extends Controller
             'identity'       => $identity,
             'transactions'   => $transactions,
             'saldo_pindahan' => $saldoPindahan,
-            'ffrom'          => $awal,
-            'fto'            => $akhir
+            'ffrom'          => $ffrom,
+            'fto'            => $fto
         ]);
     }
 
-   private function checkApprovalSaving()
+    private function checkApprovalSaving()
     {
-        // Bypass atau nonaktifkan pengecekan approval sementara
         return true;
     }
 
@@ -600,5 +591,4 @@ class SavingsController extends Controller
             'fto'     => $fto
         ]);
     }
-
 }
