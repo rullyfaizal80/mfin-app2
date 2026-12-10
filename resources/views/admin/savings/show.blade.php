@@ -71,12 +71,12 @@
                 <table class="table table-bordered table-hover table-striped table-sm mb-0 align-middle">
                     <thead class="table-light">
                         <tr>
-                            <th class="text-center" width="110">Tanggal</th>
-                            <th width="180">No. Ref</th>
+                            <th class="text-center" width="120">Tanggal</th>
+                            <th width="240">No. Ref</th>
                             <th>Uraian / Catatan</th>
-                            <th class="text-end text-success" width="140">Masuk (Kredit)</th>
-                            <th class="text-end text-danger" width="140">Keluar (Debit)</th>
-                            <th class="text-center" width="60">Aksi</th>
+                            <th class="text-end text-success" width="200">Masuk (Kredit)</th>
+                            <th class="text-end text-danger" width="200">Keluar (Debit)</th>
+                            <th class="text-center" width="100">Aksi</th>
                         </tr>
                     </thead>
                     <tbody>

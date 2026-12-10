@@ -1,16 +1,24 @@
 @forelse ($users as $user)
-    <div class="user-item list-group-item list-group-item-action" 
+    <div class="user-item" 
          data-id="{{ $user->id }}" 
          data-name="{{ $user->fullname }}"
-         data-type="{{ $user->user_type }}"> <div class="d-flex justify-content-between">
-            <strong>{{ $user->fullname }}</strong>
-            {{-- Label kecil di kanan untuk memastikan --}}
-            <small class="text-muted badge bg-light text-dark">{{ strtoupper($user->user_type) }}</small> 
+         data-type="{{ $user->user_type }}">
+        <div class="d-flex justify-content-between align-items-center gap-3">
+            <div>
+                <strong class="d-block user-fullname">{{ $user->fullname }}</strong>
+                <small class="text-body-secondary" style="font-size: 0.8rem;">
+                    @if($user->user_type === 'student')
+                        Kelas: {{ $user->class_name ?? '-' }} &bull; NIS: {{ $user->nis ?? '-' }}
+                    @else
+                        NIK: {{ $user->nik ?? '-' }}
+                    @endif
+                </small>
+            </div>
+            <span class="badge {{ $user->user_type === 'teacher' ? 'bg-warning text-dark' : 'bg-info text-dark' }}">
+                {{ $user->user_type === 'teacher' ? 'GURU' : ($user->user_type === 'student' ? 'SISWA' : strtoupper($user->user_type)) }}
+            </span>
         </div>
-        <small class="text-muted" style="font-size: 0.8rem;">
-            ID: {{ $user->nis ?? ($user->nik ?? '-') }}
-        </small>
     </div>
 @empty
-    <div class="p-2 text-center text-muted">Tidak ditemukan.</div>
+    <div class="p-3 text-center text-body-secondary small">Nasabah tidak ditemukan.</div>
 @endforelse

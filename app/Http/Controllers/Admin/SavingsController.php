@@ -118,35 +118,32 @@ class SavingsController extends Controller
         return view('admin.savings.index');
     }
 
-    /**
-     * Helper Nomor Referensi Otomatis (Harian)
-     */
     private function generateRefNo(string $type, bool $lock = false): string
     {
-        $prefix        = ($type === 'credit') ? 'SVG' : 'WTD';
-        $datePart      = date('Y/M/d');
-        $searchPattern = $prefix . '/' . $datePart;
+        $prefix   = ($type === 'credit') ? 'SVG' : 'WTD';
+        $datePart = date('Y/M/d');
 
-        $query = DB::table('sis_receivable')
-            ->where('ref_no', 'like', $searchPattern . '%')
-            ->orderBy('id', 'desc');
+        // Ambil angka terbesar di segmen terakhir setelah '/' dari sis_treceivable
+        $qTreceiv = DB::table('sis_treceivable')
+            ->where('ref_no', 'like', $prefix . '/%');
 
         if ($lock) {
-            $query->lockForUpdate();
+            $qTreceiv->lockForUpdate();
         }
 
-        $lastRef   = $query->value('ref_no');
-        $newNumber = 1;
+        $maxTreceiv = (int) $qTreceiv
+            ->selectRaw("MAX(CAST(SUBSTRING_INDEX(ref_no, '/', -1) AS UNSIGNED)) as max_seq")
+            ->value('max_seq');
 
-        if ($lastRef) {
-            $parts   = explode('/', $lastRef);
-            $lastSeq = end($parts);
-            if (is_numeric($lastSeq)) {
-                $newNumber = (int) $lastSeq + 1;
-            }
-        }
+        // Cek juga di sis_receivable untuk mengantisipasi data lama
+        $maxReceiv = (int) DB::table('sis_receivable')
+            ->where('ref_no', 'like', $prefix . '/%')
+            ->selectRaw("MAX(CAST(SUBSTRING_INDEX(ref_no, '/', -1) AS UNSIGNED)) as max_seq")
+            ->value('max_seq');
 
-        return $searchPattern . '/' . str_pad($newNumber, 6, '0', STR_PAD_LEFT);
+        $newNumber = max($maxTreceiv, $maxReceiv) + 1;
+
+        return $prefix . '/' . $datePart . '/' . str_pad($newNumber, 6, '0', STR_PAD_LEFT);
     }
 
     private function showForm($type, $pageTitle)
