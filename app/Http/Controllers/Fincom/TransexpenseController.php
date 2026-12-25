@@ -171,45 +171,41 @@ class TransexpenseController extends Controller
         $userId = auth()->id() ?? session('user_id') ?? session('id') ?? 1;
         $now    = now()->toDateTimeString();
 
-        // 1. Logika Auto Ref No (aman jika format lama tidak memiliki 5 segmen)
         $year = date('Y');
         $mon  = date('M');
         $day  = date('d');
 
-        $last = DB::table('sis_expense')
-            ->where('ref_no', 'like', 'EXP/%')
-            ->orderBy('id', 'desc')
-            ->first();
+        $draftId = DB::transaction(function () use ($userId, $now, $year, $mon, $day) {
+            // 1. Ambil angka urut tertinggi dari header (parent_id = 0) dengan lock
+            $maxSeq = (int) DB::table('sis_expense')
+                ->where('parent_id', 0)
+                ->where('ref_no', 'like', 'EXP/%')
+                ->lockForUpdate()
+                ->selectRaw("MAX(CAST(SUBSTRING_INDEX(ref_no, '/', -1) AS UNSIGNED)) as max_seq")
+                ->value('max_seq');
 
-        $next = 1;
-        if ($last && !empty($last->ref_no)) {
-            $parts   = explode('/', $last->ref_no);
-            $lastNum = end($parts);
-            if (is_numeric($lastNum)) {
-                $next = (int) $lastNum + 1;
-            }
-        }
-        $autoRef = "EXP/$year/$mon/$day/" . str_pad($next, 6, '0', STR_PAD_LEFT);
+            $next    = $maxSeq + 1;
+            $autoRef = "EXP/$year/$mon/$day/" . str_pad($next, 6, '0', STR_PAD_LEFT);
+            $ucode   = date("YmdHis") . mt_rand(10000, 99999);
 
-        $ucode = date("YmdHis") . mt_rand(10000, 99999);
-
-        // 2. Buat Draft Header di tabel sis_expense (parent_id = 0, is_posted = no, tid = 0)
-        $draftId = DB::table('sis_expense')->insertGetId([
-            'parent_id' => 0,
-            'ref_no'    => $autoRef,
-            'tdate'     => date('Y-m-d'),
-            'payto'     => '',
-            'note'      => '',
-            'debit'     => 0,
-            'credit'    => 0,
-            'user_id'   => $userId,
-            'is_posted' => 'no',
-            'cdate'     => $now,
-            'mdate'     => $now,
-            'mdate_by'  => $userId,
-            'tid'       => 0,
-            'ucode'     => $ucode,
-        ]);
+            // 2. Buat Draft Header di tabel sis_expense
+            return DB::table('sis_expense')->insertGetId([
+                'parent_id' => 0,
+                'ref_no'    => $autoRef,
+                'tdate'     => date('Y-m-d'),
+                'payto'     => '',
+                'note'      => '',
+                'debit'     => 0,
+                'credit'    => 0,
+                'user_id'   => $userId,
+                'is_posted' => 'no',
+                'cdate'     => $now,
+                'mdate'     => $now,
+                'mdate_by'  => $userId,
+                'tid'       => 0,
+                'ucode'     => $ucode,
+            ]);
+        });
 
         // 3. Tandai draft baru sudah unlocked di session & alihkan ke form Edit
         session(["unlocked_expense_{$draftId}" => true]);
@@ -230,11 +226,13 @@ class TransexpenseController extends Controller
             DB::table('sis_expense')->where('parent_id', $id)->delete();
         }
 
+        // Kunci kembali session edit setelah batal
+        session()->forget("unlocked_expense_{$id}");
+
         // Jika transaksi sudah lama/berstatus Posted (tid > 0), biarkan saja dan langsung alihkan
         return redirect()->route('fincom.transexpense.index');
     }
 
-  
     /**
      * AJAX: Pencarian Autocomplete untuk kolom Pay To (Dibayarkan Kepada)
      */
@@ -344,8 +342,11 @@ class TransexpenseController extends Controller
         $kasir       = DB::table('sis_user')->where('id', $header->mdate_by)->first();
         $petugasName = $kasir ? $kasir->fullname : 'Kasir';
 
-        // 5. Mengambil daftar jenis pengeluaran untuk dropdown di tabel rincian
-        $payitems = DB::table('sis_payitem')->where('payitem_type', 'expense')->get();
+        // 5. Mengambil daftar jenis pengeluaran untuk dropdown di tabel rincian (urut alfabet seperti CI2)
+        $payitems = DB::table('sis_payitem')
+            ->where('payitem_type', 'expense')
+            ->orderBy('title', 'asc')
+            ->get();
 
         // 6. Master Data Kelas, Level (Grade), dan Sekolah untuk Alokasi Biaya
         $classes = DB::table('sis_class_list')
@@ -378,6 +379,9 @@ class TransexpenseController extends Controller
         ]);
     }
 
+    /**
+     * MENYIMPAN PERUBAHAN TRANSAKSI PENGELUARAN
+     */
     public function update(Request $request, $id)
     {
         // 1. Validasi Dasar (Dengan Pesan Error Kustom)
@@ -416,7 +420,6 @@ class TransexpenseController extends Controller
             $transId = $headerOld->tid;
             $isDraft = ($transId == 0);
 
-            // ... (sisa kode FASE 1, FASE 2, dan FASE 3 biarkan sama persis seperti sebelumnya) ...
             // =======================================================
             // FASE 1: KELOLA HEADER sis_trans 
             // =======================================================
@@ -544,6 +547,10 @@ class TransexpenseController extends Controller
             }
 
             DB::commit();
+
+            // Kunci kembali akses edit setelah transaksi berhasil disimpan
+            session()->forget("unlocked_expense_{$id}");
+
             return redirect()->route('fincom.transexpense.index')->with('success', 'Transaksi berhasil disimpan!');
 
         } catch (\Exception $e) {
@@ -623,6 +630,7 @@ class TransexpenseController extends Controller
             DB::table('sis_ledger')->where('tid', $transId)->where('ttype', 'CD')->delete();
 
             DB::commit();
+            session()->forget("unlocked_expense_{$id}");
             return redirect()->route('fincom.transexpense.index')->with('success', 'Transaksi berhasil dihapus permanen.');
 
         } catch (\Exception $e) {
