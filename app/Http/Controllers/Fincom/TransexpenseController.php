@@ -78,15 +78,20 @@ class TransexpenseController extends Controller
     {
         // 1. Ambil Data Transaksi Utama (Header)
         $exp = DB::table('sis_expense as e')
-            ->leftJoin('sis_user as u', 'e.mdate_by', '=', 'u.id') // Mengambil nama kasir yang memproses
+            ->leftJoin('sis_user as u', 'e.mdate_by', '=', 'u.id')
             ->select('e.*', 'u.fullname')
             ->where('e.id', $id)
             ->first();
 
         if (!$exp) abort(404, 'Data transaksi tidak ditemukan.');
 
+        // Ambil nama kasir aktif yang sedang login / mencetak (standar Payment)
+        $activeCashier = Auth::user()->fullname
+            ?? session('fullname')
+            ?? session('user_name')
+            ?? ($exp->fullname ?? 'Kasir');
+
         // 2. Ambil Data Detail Item (Rincian Transaksi)
-        // Di aplikasi lama, rincian pengeluaran biasanya disimpan sebagai anak dari ID transaksi (parent_id)
         $items = DB::table('sis_expense as e')
             ->leftJoin('sis_payitem as p', 'e.payitem_id', '=', 'p.id')
             ->select('p.title', 'e.note', 'e.debit')
@@ -94,9 +99,10 @@ class TransexpenseController extends Controller
             ->get();
 
         return view('fincom.transexpense.receipt', [
-            'page_title' => 'TANDA TERIMA PENGELUARAN',
-            'exp' => $exp,
-            'items' => $items
+            'page_title'    => 'TANDA TERIMA PENGELUARAN',
+            'exp'           => $exp,
+            'items'         => $items,
+            'activeCashier' => $activeCashier,
         ]);
     }
 
@@ -112,8 +118,8 @@ class TransexpenseController extends Controller
 
         // 2. CEK BATASAN 1 TAHUN UNTUK MENCEGAH ERROR MEMORI
         $startDate = \Carbon\Carbon::parse($awal);
-        $endDate = \Carbon\Carbon::parse($akhir);
-        
+        $endDate   = \Carbon\Carbon::parse($akhir);
+
         if ($startDate->diffInDays($endDate) > 366) {
             return back()->with('error', 'Rentang waktu cetak laporan maksimal adalah 1 Tahun. Silakan persempit filter tanggal Anda.');
         }
@@ -128,33 +134,31 @@ class TransexpenseController extends Controller
         // 4. QUERY MENGGUNAKAN CURSOR (SANGAT HEMAT MEMORI)
         $query = DB::table('sis_expense as e')
             ->leftJoin('sis_user as cas', 'e.mdate_by', '=', 'cas.id')
-            // PERBAIKAN: Ambil debit dan credit. 
-            // Kita gabungkan nilainya sebagai "nominal" agar data lama & baru ter-cover
             ->select(
-                'e.tdate', 
-                'e.ref_no', 
-                'e.payto', 
-                'e.note', 
-                DB::raw('(e.debit + e.credit) as nominal'), // <--- INI KUNCI PERBAIKANNYA
+                'e.tdate',
+                'e.ref_no',
+                'e.payto',
+                'e.note',
+                DB::raw('(e.debit + e.credit) as nominal'),
                 'cas.fullname as cashier_name'
             )
             ->where('e.parent_id', 0)
             ->where('e.ref_no', 'like', '%EXP%')
-            ->whereDate('e.tdate', '>=', $awal)
-            ->whereDate('e.tdate', '<=', $akhir);
+            ->where('e.tdate', '>=', $awal)
+            ->where('e.tdate', '<=', $akhir . ' 23:59:59');
 
+        // Konsisten dengan index(): filter kasir memakai mdate_by
         if ($cas_id !== '0') {
-            $query->where('e.user_id', $cas_id);
+            $query->where('e.mdate_by', $cas_id);
         }
 
-        // Menggunakan cursor() sebagai pengganti get() agar RAM tidak penuh
-        $expenses = $query->orderBy('e.tdate', 'asc')->cursor(); 
+        $expenses = $query->orderBy('e.tdate', 'asc')->cursor();
 
         return view('fincom.transexpense.p_expense', [
-            'page_title' => 'Laporan Pengeluaran Kasir',
-            'expenses' => $expenses,
-            'awal' => $awal,
-            'akhir' => $akhir,
+            'page_title'  => 'Laporan Pengeluaran Kasir',
+            'expenses'    => $expenses,
+            'awal'        => $awal,
+            'akhir'       => $akhir,
             'cashierName' => $cashierName
         ]);
     }
@@ -165,21 +169,28 @@ class TransexpenseController extends Controller
     public function create()
     {
         $userId = auth()->id() ?? session('user_id') ?? session('id') ?? 1;
-        $now = now()->toDateTimeString();
+        $now    = now()->toDateTimeString();
 
-        // 1. Logika Auto Ref No
+        // 1. Logika Auto Ref No (aman jika format lama tidak memiliki 5 segmen)
         $year = date('Y');
-        $mon = date('M');
-        $day = date('d');
-        
+        $mon  = date('M');
+        $day  = date('d');
+
         $last = DB::table('sis_expense')
             ->where('ref_no', 'like', 'EXP/%')
             ->orderBy('id', 'desc')
             ->first();
-            
-        $next = $last ? ((int) explode('/', $last->ref_no)[4] + 1) : 1;
+
+        $next = 1;
+        if ($last && !empty($last->ref_no)) {
+            $parts   = explode('/', $last->ref_no);
+            $lastNum = end($parts);
+            if (is_numeric($lastNum)) {
+                $next = (int) $lastNum + 1;
+            }
+        }
         $autoRef = "EXP/$year/$mon/$day/" . str_pad($next, 6, '0', STR_PAD_LEFT);
-        
+
         $ucode = date("YmdHis") . mt_rand(10000, 99999);
 
         // 2. Buat Draft Header di tabel sis_expense (parent_id = 0, is_posted = no, tid = 0)
@@ -192,15 +203,17 @@ class TransexpenseController extends Controller
             'debit'     => 0,
             'credit'    => 0,
             'user_id'   => $userId,
-            'is_posted' => 'no', // Status Draft
+            'is_posted' => 'no',
             'cdate'     => $now,
             'mdate'     => $now,
             'mdate_by'  => $userId,
-            'tid'       => 0,    // Belum diposting ke sis_trans & ledger
+            'tid'       => 0,
             'ucode'     => $ucode,
         ]);
 
-        // 3. Langsung alihkan ke form Edit yang sudah kita sempurnakan sebelumnya
+        // 3. Tandai draft baru sudah unlocked di session & alihkan ke form Edit
+        session(["unlocked_expense_{$draftId}" => true]);
+
         return redirect()->route('fincom.transexpense.edit', $draftId);
     }
 
@@ -247,7 +260,7 @@ class TransexpenseController extends Controller
     }
 
     /**
-     * PROSES VALIDASI UNLOCK TANGGAL VIA AJAX
+     * PROSES VALIDASI UNLOCK EDIT & TANGGAL VIA AJAX
      */
     public function verifyAdmin(Request $request)
     {
@@ -257,37 +270,43 @@ class TransexpenseController extends Controller
         ]);
 
         try {
-            // 1. Cari user berdasarkan username
-            $user = DB::table('sis_user')->where('username', $request->username)->first();
+            // Cek hak akses Administrator (grade <= 1) melalui relasi 5 tabel
+            $user = DB::table('sis_user as u')
+                ->join('sis_usergroup as ug', 'u.id', '=', 'ug.user_id')
+                ->join('sis_group as g', 'ug.group_id', '=', 'g.id')
+                ->join('sis_userlevel as ul', 'u.id', '=', 'ul.user_id')
+                ->join('sis_level as l', 'ul.level_id', '=', 'l.id')
+                ->where('u.username', $request->username)
+                ->where('g.group_name', 'Administrator')
+                ->where('l.grade', '<=', 1)
+                ->select('u.id', 'u.password')
+                ->first();
 
             if ($user) {
-                $dbPassword = $user->password ?? ''; 
+                $dbPassword    = $user->password ?? '';
                 $inputPassword = $request->password;
                 $isPasswordValid = false;
 
-                // 2. Cek Password: Prioritaskan MD5 (Legacy CI2) terlebih dahulu
+                // Prioritaskan MD5 (Legacy CI2), fallback Bcrypt (Laravel)
                 if (md5($inputPassword) === $dbPassword) {
                     $isPasswordValid = true;
-                } 
-                // Jika bukan MD5, coba cek menggunakan standar Hash Laravel
-                else if (\Illuminate\Support\Facades\Hash::check($inputPassword, $dbPassword)) {
+                } elseif (strlen($dbPassword) === 60 && Hash::check($inputPassword, $dbPassword)) {
                     $isPasswordValid = true;
                 }
 
-                // 3. Jika password cocok, LANGSUNG BERIKAN AKSES (Persis logika CI2)
                 if ($isPasswordValid) {
+                    if ($request->filled('id')) {
+                        session(["unlocked_expense_{$request->id}" => true]);
+                    }
                     return response()->json(['success' => true, 'message' => 'Otorisasi berhasil.']);
-                } else {
-                    return response()->json(['success' => false, 'message' => 'Username atau Password salah.']);
                 }
             }
 
-            // Jika Username tidak ditemukan
-            return response()->json(['success' => false, 'message' => 'Username atau Password salah.']);
-            
+            return response()->json(['success' => false, 'message' => 'Username atau Password Admin salah / tidak memiliki akses.']);
+
         } catch (\Exception $e) {
             return response()->json([
-                'success' => false, 
+                'success' => false,
                 'message' => 'Sistem Error: ' . $e->getMessage()
             ], 500);
         }
@@ -295,7 +314,7 @@ class TransexpenseController extends Controller
 
     /**
      * MENAMPILKAN HALAMAN EDIT PENGELUARAN
-     */    
+     */
     public function edit($id)
     {
         // 1. Ambil data Header Pengeluaran (parent_id = 0)
@@ -304,26 +323,31 @@ class TransexpenseController extends Controller
             ->where('parent_id', 0)
             ->first();
 
-        // Jika data tidak ditemukan, kembalikan ke halaman index
         if (!$header) {
             return redirect()->route('fincom.transexpense.index')->with('error', 'Data pengeluaran tidak ditemukan.');
         }
 
-        // 2. Ambil data Detail Pengeluaran (parent_id = id header)
+        // 2. Proteksi server-side: transaksi yang sudah di-posting (tid > 0) wajib melalui otorisasi Admin
+        if ($header->tid > 0 && !session("unlocked_expense_{$id}")) {
+            return redirect()->route('fincom.transexpense.index')
+                ->with('error', 'Akses edit terkunci. Silakan klik tombol Edit dan masukkan otorisasi Admin.');
+        }
+
+        // 3. Ambil data Detail Pengeluaran (parent_id = id header)
         $details = DB::table('sis_expense as e')
             ->leftJoin('sis_payitem as p', 'e.payitem_id', '=', 'p.id')
-            ->select('e.*', 'p.title as payitem_name') 
+            ->select('e.*', 'p.title as payitem_name')
             ->where('e.parent_id', $header->id)
             ->get();
 
-        // 3. Ambil nama Kasir (Berdasarkan user yang terakhir menyimpan/mengedit)
-        $kasir = DB::table('sis_user')->where('id', $header->mdate_by)->first();
+        // 4. Ambil nama Kasir
+        $kasir       = DB::table('sis_user')->where('id', $header->mdate_by)->first();
         $petugasName = $kasir ? $kasir->fullname : 'Kasir';
 
-        // 4. Mengambil daftar jenis pengeluaran untuk dropdown di tabel rincian
+        // 5. Mengambil daftar jenis pengeluaran untuk dropdown di tabel rincian
         $payitems = DB::table('sis_payitem')->where('payitem_type', 'expense')->get();
 
-        // 5. Mengambil Master Data Kelas, Level (Grade), dan Sekolah untuk Alokasi Biaya
+        // 6. Master Data Kelas, Level (Grade), dan Sekolah untuk Alokasi Biaya
         $classes = DB::table('sis_class_list')
             ->join('sis_cyear', 'sis_cyear.id', '=', 'sis_class_list.cyear_id')
             ->where('sis_cyear.is_active', 'yes')
@@ -334,24 +358,23 @@ class TransexpenseController extends Controller
         $grades  = DB::table('sis_cgrade')->orderBy('title', 'asc')->get();
         $schools = DB::table('sis_cschool')->orderBy('name', 'asc')->get();
 
-        // 6. Mengambil daftar Unit dinamis dari transaksi yang sudah ada di database
+        // 7. Daftar Unit dinamis
         $sunits = DB::table('sis_expense')
             ->whereNotNull('sunit')
             ->where('sunit', '<>', '')
             ->distinct()
             ->pluck('sunit');
 
-        // 7. Mengembalikan ke view dengan menyertakan semua variabel yang dibutuhkan
         return view('fincom.transexpense.edit', [
             'page_title'  => 'Edit Pengeluaran',
             'header'      => $header,
             'details'     => $details,
             'petugasName' => $petugasName,
-            'payitem'     => $payitems, 
+            'payitem'     => $payitems,
             'classes'     => $classes,
             'grades'      => $grades,
             'schools'     => $schools,
-            'sunits'      => $sunits, // Variabel dropdown unit dinamis
+            'sunits'      => $sunits,
         ]);
     }
 
