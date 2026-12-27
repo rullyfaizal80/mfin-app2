@@ -15,7 +15,6 @@ class TransexpenseController extends Controller
      */
     public function index(Request $request)
     {
-        // 1. Ambil data Kasir untuk filter dropdown
         $cashiers = DB::table('sis_user')
             ->join('sis_usergroup', 'sis_user.id', '=', 'sis_usergroup.user_id')
             ->join('sis_group', 'sis_usergroup.group_id', '=', 'sis_group.id')
@@ -24,45 +23,40 @@ class TransexpenseController extends Controller
             ->orderBy('sis_user.fullname', 'asc')
             ->get();
 
-        // 2. Query Utama Pengeluaran
         $query = DB::table('sis_expense as e')
-            ->leftJoin('sis_user as u', 'e.user_id', '=', 'u.id') // Pegawai penerima
+            ->leftJoin('sis_user as u', 'e.user_id', '=', 'u.id')      // Pegawai penerima
             ->leftJoin('sis_user as cas', 'e.mdate_by', '=', 'cas.id') // Kasir eksekutor
             ->select(
-                'e.id', 'e.tdate', 'e.ref_no', 'e.payto', 'e.note', 
-                'e.credit', 'e.debit', // Memanggil keduanya untuk antisipasi data lama
+                'e.id', 'e.tdate', 'e.ref_no', 'e.payto', 'e.note',
+                'e.credit', 'e.debit',
                 'u.fullname as user_name',
                 'cas.fullname as cashier_name'
             )
             ->where('e.parent_id', 0)
+            ->where('e.is_posted', 'yes')
             ->where('e.ref_no', 'like', '%EXP%');
 
-        // 3. Filter Pencarian Teks
         if ($request->filled('search')) {
-            $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $search = trim($request->search);
+            $query->where(function ($q) use ($search) {
                 $q->where('e.ref_no', 'like', "%{$search}%")
                   ->orWhere('e.note', 'like', "%{$search}%")
                   ->orWhere('e.payto', 'like', "%{$search}%");
             });
         }
 
-        // 4. Filter Tanggal Awal
         if ($request->filled('awal')) {
-            $query->whereDate('e.tdate', '>=', $request->awal);
+            $query->where('e.tdate', '>=', $request->awal . ' 00:00:00');
         }
 
-        // 5. Filter Tanggal Akhir (Identik CI2: menyisipkan 23:59:59)
         if ($request->filled('akhir')) {
             $query->where('e.tdate', '<=', $request->akhir . ' 23:59:59');
         }
 
-        // 6. Filter Kasir (Perbaikan bug CI2 lama: gunakan mdate_by bukan user_id)
         if ($request->filled('cas_id') && $request->cas_id != '0') {
             $query->where('e.mdate_by', $request->cas_id);
         }
 
-        // 7. Render dengan Pagination Laravel
         $expenses = $query->orderBy('e.tdate', 'desc')
                           ->orderBy('e.id', 'desc')
                           ->paginate(10)
@@ -111,27 +105,27 @@ class TransexpenseController extends Controller
      */
     public function p_expense($cas_id = '0', $awal = 'all', $akhir = 'all')
     {
-        // 1. CEK VALIDASI TANGGAL
-        if ($awal === 'all' || $akhir === 'all') {
+        if ($awal === 'all' || $akhir === 'all' || empty($awal) || empty($akhir)) {
             return back()->with('error', 'Silakan pilih rentang Tanggal Awal dan Akhir terlebih dahulu sebelum mencetak laporan.');
         }
 
-        // 2. CEK BATASAN 1 TAHUN UNTUK MENCEGAH ERROR MEMORI
         $startDate = \Carbon\Carbon::parse($awal);
         $endDate   = \Carbon\Carbon::parse($akhir);
+
+        if ($startDate->gt($endDate)) {
+            return back()->with('error', "Tanggal 'Awal' tidak boleh lebih besar dari tanggal 'Akhir'.");
+        }
 
         if ($startDate->diffInDays($endDate) > 366) {
             return back()->with('error', 'Rentang waktu cetak laporan maksimal adalah 1 Tahun. Silakan persempit filter tanggal Anda.');
         }
 
-        // 3. AMBIL NAMA KASIR (Untuk Header Laporan)
         $cashierName = 'Semua Kasir';
         if ($cas_id !== '0') {
             $kasir = DB::table('sis_user')->where('id', $cas_id)->first();
             if ($kasir) $cashierName = $kasir->fullname;
         }
 
-        // 4. QUERY MENGGUNAKAN CURSOR (SANGAT HEMAT MEMORI)
         $query = DB::table('sis_expense as e')
             ->leftJoin('sis_user as cas', 'e.mdate_by', '=', 'cas.id')
             ->select(
@@ -143,11 +137,11 @@ class TransexpenseController extends Controller
                 'cas.fullname as cashier_name'
             )
             ->where('e.parent_id', 0)
+            ->where('e.is_posted', 'yes')
             ->where('e.ref_no', 'like', '%EXP%')
-            ->where('e.tdate', '>=', $awal)
+            ->where('e.tdate', '>=', $awal . ' 00:00:00')
             ->where('e.tdate', '<=', $akhir . ' 23:59:59');
 
-        // Konsisten dengan index(): filter kasir memakai mdate_by
         if ($cas_id !== '0') {
             $query->where('e.mdate_by', $cas_id);
         }
@@ -268,13 +262,13 @@ class TransexpenseController extends Controller
         ]);
 
         try {
-            // Cek hak akses Administrator (grade <= 1) melalui relasi 5 tabel
             $user = DB::table('sis_user as u')
                 ->join('sis_usergroup as ug', 'u.id', '=', 'ug.user_id')
                 ->join('sis_group as g', 'ug.group_id', '=', 'g.id')
                 ->join('sis_userlevel as ul', 'u.id', '=', 'ul.user_id')
                 ->join('sis_level as l', 'ul.level_id', '=', 'l.id')
                 ->where('u.username', $request->username)
+                ->where('u.is_active', 'yes')
                 ->where('g.group_name', 'Administrator')
                 ->where('l.grade', '<=', 1)
                 ->select('u.id', 'u.password')
@@ -285,8 +279,7 @@ class TransexpenseController extends Controller
                 $inputPassword = $request->password;
                 $isPasswordValid = false;
 
-                // Prioritaskan MD5 (Legacy CI2), fallback Bcrypt (Laravel)
-                if (md5($inputPassword) === $dbPassword) {
+                if (strlen($dbPassword) === 32 && md5($inputPassword) === $dbPassword) {
                     $isPasswordValid = true;
                 } elseif (strlen($dbPassword) === 60 && Hash::check($inputPassword, $dbPassword)) {
                     $isPasswordValid = true;
@@ -608,26 +601,28 @@ class TransexpenseController extends Controller
      */
     public function destroy($id)
     {
+        DB::beginTransaction();
         try {
-            DB::beginTransaction();
+            $header = DB::table('sis_expense')
+                ->where('id', $id)
+                ->where('parent_id', 0)
+                ->where('ref_no', 'like', '%EXP%')
+                ->first();
 
-            // 1. Cari Header Expense
-            $header = DB::table('sis_expense')->where('id', $id)->first();
             if (!$header) {
-                return redirect()->route('fincom.transexpense.index')->with('error', 'Data tidak ditemukan.');
+                DB::rollBack();
+                return redirect()->route('fincom.transexpense.index')->with('error', 'Data pengeluaran tidak ditemukan.');
             }
 
-            $transId = $header->tid;
+            $transId = (int) ($header->tid ?? 0);
 
-            // 2. Hapus dari sis_expense (Header & SEMUA Child-nya)
-            DB::table('sis_expense')->where('id', $id)->delete(); // Hapus Header
-            DB::table('sis_expense')->where('parent_id', $id)->delete(); // Hapus Details
+            DB::table('sis_expense')->where('parent_id', $id)->delete();
+            DB::table('sis_expense')->where('id', $id)->delete();
 
-            // 3. Hapus dari sis_trans
-            DB::table('sis_trans')->where('id', $transId)->delete();
-
-            // 4. Hapus dari sis_ledger (Jurnal Akuntansi)
-            DB::table('sis_ledger')->where('tid', $transId)->where('ttype', 'CD')->delete();
+            if ($transId > 0) {
+                DB::table('sis_ledger')->where('tid', $transId)->where('ttype', 'CD')->delete();
+                DB::table('sis_trans')->where('id', $transId)->delete();
+            }
 
             DB::commit();
             session()->forget("unlocked_expense_{$id}");

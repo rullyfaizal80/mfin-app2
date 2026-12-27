@@ -451,6 +451,7 @@ class TransincomeController extends Controller
                 ->join('sis_level as l', 'ul.level_id', '=', 'l.id')
                 ->select('u.id', 'u.username', 'u.password', 'u.fullname', 'g.group_name', 'l.grade')
                 ->where('u.username', $request->username)
+                ->where('u.is_active', 'yes')
                 ->where('g.group_name', $grantedGroup)
                 ->where('l.grade', '<=', $grantedGrade)
                 ->first();
@@ -458,7 +459,7 @@ class TransincomeController extends Controller
             if (!$user) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Akses Ditolak: Akun bukan Administrator atau tidak memiliki hak akses otorisasi.'
+                    'message' => 'Akses Ditolak: Akun bukan Administrator aktif atau tidak memiliki hak akses otorisasi.'
                 ], 403);
             }
 
@@ -468,6 +469,9 @@ class TransincomeController extends Controller
             $isMd5Match    = strlen($dbPassword) === 32 && md5($inputPassword) === $dbPassword;
 
             if ($isBcryptMatch || $isMd5Match) {
+                if ($request->filled('id')) {
+                    session(["unlocked_income_{$request->id}" => true]);
+                }
                 return response()->json([
                     'success' => true,
                     'message' => 'Otorisasi Administrator berhasil.'
@@ -773,56 +777,60 @@ $levels  = DB::table('sis_cgrade')->orderBy('title', 'asc')->get();
      */
     public function listExpenseComponent(Request $request)
     {
-        // 1. Ambil data untuk filter dropdown
         $payitems = DB::table('sis_payitem')
+            ->whereIn('payitem_type', ['income', 'expense'])
             ->orderBy('payitem_type', 'asc')
             ->orderBy('title', 'asc')
             ->get();
 
-        // 2. Default value untuk filter
-        $payitemId = $request->get('payitem_id', 0);
-        $awal = $request->get('awal', date('Y-m-01')); // Default awal bulan ini
-        $akhir = $request->get('akhir', date('Y-m-d'));
+        $payitemId = (int) $request->get('payitem_id', 0);
+        $awal      = $request->get('awal', date('Y-m-01'));
+        $akhir     = $request->get('akhir', date('Y-m-d'));
 
-        // Pelindung agar tidak jebol load data bertahun-tahun
-if ($awal != 'all' && $akhir != 'all' && $awal != '' && $akhir != '') {
-    $dateAwal = Carbon::parse($awal);
-    $dateAkhir = Carbon::parse($akhir);
-    
-    // Jika lebih dari 366 hari, paksa tanggal akhir menjadi maksimal 1 tahun dari tanggal awal
-    if ($dateAwal->diffInDays($dateAkhir) > 366) {
-        $akhir = $dateAwal->addYear()->format('Y-m-d');
-        // Notifikasi opsional (jika menggunakan session flash)
-        // session()->flash('warning', 'Rentang waktu dikurangi otomatis menjadi maksimal 1 tahun untuk mencegah beban sistem.');
-    }
-}
+        // Validasi & batasi rentang maksimal 1 tahun (366 hari) SEBELUM query
+        if ($awal && $akhir && $awal !== 'all' && $akhir !== 'all') {
+            $dateAwal  = Carbon::parse($awal);
+            $dateAkhir = Carbon::parse($akhir);
 
-        // 3. Query utama (Hanya ambil data rincian/child, parent_id > 0)
-        $query = DB::table('sis_expense as e')
-            ->join('sis_payitem as p', 'e.payitem_id', '=', 'p.id')
-            ->join('sis_user as u', 'e.user_id', '=', 'u.id')
-            // ---> KUNCI PERBAIKAN: Join ke tabel expense itu sendiri (sebagai parent) <---
-            ->leftJoin('sis_expense as par', 'e.parent_id', '=', 'par.id') 
-            ->select(
-                'e.*', 
-                'p.title as component_name', 
-                'p.payitem_type', 
-                'u.fullname', 
-                'par.payto as parent_payto' // <-- Ambil payto dari Induknya
-            )
-            ->where('e.parent_id', '>', 0);
-
-        // Apply Filter Tanggal
-        if ($awal && $akhir) {
-            $query->whereBetween('e.tdate', [$awal, $akhir]);
+            if ($dateAwal->gt($dateAkhir)) {
+                return back()->with('error', "Tanggal 'Dari' tidak boleh lebih besar dari tanggal 'Sampai'.");
+            }
+            if ($dateAwal->diffInDays($dateAkhir) > 366) {
+                $akhir = $dateAwal->copy()->addYear()->format('Y-m-d');
+                session()->flash('warning', 'Rentang waktu dibatasi otomatis maksimal 1 tahun.');
+            }
         }
 
-        // Apply Filter Komponen
+        $query = DB::table('sis_expense as e')
+            ->join('sis_payitem as p', 'e.payitem_id', '=', 'p.id')
+            ->leftJoin('sis_expense as par', 'e.parent_id', '=', 'par.id')
+            ->leftJoin('sis_user as u', 'e.mdate_by', '=', 'u.id')          // Kasir di baris detail
+            ->leftJoin('sis_user as u_par', 'par.mdate_by', '=', 'u_par.id')  // Kasir di baris header
+            ->leftJoin('sis_user as u_own', 'e.user_id', '=', 'u_own.id')     // User ID di baris detail (fallback CI2)
+            ->leftJoin('sis_user as u_par_own', 'par.user_id', '=', 'u_par_own.id') // User ID di baris header (fallback CI2)
+            ->select(
+                'e.*',
+                'p.title as component_name',
+                'p.payitem_type',
+                DB::raw("COALESCE(NULLIF(u.fullname, ''), NULLIF(u_par.fullname, ''), NULLIF(u_own.fullname, ''), NULLIF(u_par_own.fullname, ''), '-') as fullname"),
+                'par.payto as parent_payto'
+            )
+            ->where('e.parent_id', '>', 0)
+            ->where('e.is_posted', 'yes');
+
+        if ($awal && $awal !== 'all') {
+            $query->where('e.tdate', '>=', $awal . ' 00:00:00');
+        }
+        if ($akhir && $akhir !== 'all') {
+            $query->where('e.tdate', '<=', $akhir . ' 23:59:59');
+        }
         if ($payitemId > 0) {
             $query->where('e.payitem_id', $payitemId);
         }
 
-        $results = $query->orderBy('e.tdate', 'asc')->orderBy('e.id', 'asc')->get();
+        $results = $query->orderBy('e.tdate', 'asc')
+            ->orderBy('e.id', 'asc')
+            ->get();
 
         return view('fincom.transexpense.list_expense', compact('results', 'payitems', 'payitemId', 'awal', 'akhir'));
     }
@@ -832,46 +840,51 @@ if ($awal != 'all' && $akhir != 'all' && $awal != '' && $akhir != '') {
      */
     public function pListExpenseComponent($payitem_id, $awal, $akhir)
     {
-    $query = DB::table('sis_expense as e')
-        ->join('sis_payitem as p', 'e.payitem_id', '=', 'p.id')
-        ->join('sis_user as u', 'e.user_id', '=', 'u.id')
-        ->leftJoin('sis_expense as par', 'e.parent_id', '=', 'par.id') 
-        ->select('e.*', 'p.title as component_name', 'p.payitem_type', 'u.fullname', 'par.payto as parent_payto')
-        ->where('e.parent_id', '>', 0);
+        if ($awal === 'all' || $akhir === 'all' || empty($awal) || empty($akhir)) {
+            return back()->with('error', 'Silakan pilih rentang tanggal Dari dan Sampai terlebih dahulu sebelum mencetak.');
+        }
 
-    // Filter Tanggal
-    if ($awal !== 'all' && $akhir !== 'all') {
-        $query->whereBetween('e.tdate', [$awal, $akhir]);
-    }
+        $dateAwal  = Carbon::parse($awal);
+        $dateAkhir = Carbon::parse($akhir);
 
-    // ... kode penerimaan $awal dan $akhir ...
+        if ($dateAwal->gt($dateAkhir)) {
+            return back()->with('error', "Tanggal 'Dari' tidak boleh lebih besar dari tanggal 'Sampai'.");
+        }
+        if ($dateAwal->diffInDays($dateAkhir) > 366) {
+            return back()->with('error', 'Rentang waktu cetak laporan maksimal 1 tahun (366 hari).');
+        }
 
-// Pelindung agar tidak jebol load data bertahun-tahun
-if ($awal != 'all' && $akhir != 'all' && $awal != '' && $akhir != '') {
-    $dateAwal = Carbon::parse($awal);
-    $dateAkhir = Carbon::parse($akhir);
-    
-    // Jika lebih dari 366 hari, paksa tanggal akhir menjadi maksimal 1 tahun dari tanggal awal
-    if ($dateAwal->diffInDays($dateAkhir) > 366) {
-        $akhir = $dateAwal->addYear()->format('Y-m-d');
-        // Notifikasi opsional (jika menggunakan session flash)
-        // session()->flash('warning', 'Rentang waktu dikurangi otomatis menjadi maksimal 1 tahun untuk mencegah beban sistem.');
-    }
-}
+        $query = DB::table('sis_expense as e')
+            ->join('sis_payitem as p', 'e.payitem_id', '=', 'p.id')
+            ->leftJoin('sis_expense as par', 'e.parent_id', '=', 'par.id')
+            ->leftJoin('sis_user as u', 'e.mdate_by', '=', 'u.id')
+            ->leftJoin('sis_user as u_par', 'par.mdate_by', '=', 'u_par.id')
+            ->leftJoin('sis_user as u_own', 'e.user_id', '=', 'u_own.id')
+            ->leftJoin('sis_user as u_par_own', 'par.user_id', '=', 'u_par_own.id')
+            ->select(
+                'e.*',
+                'p.title as component_name',
+                'p.payitem_type',
+                DB::raw("COALESCE(NULLIF(u.fullname, ''), NULLIF(u_par.fullname, ''), NULLIF(u_own.fullname, ''), NULLIF(u_par_own.fullname, ''), '-') as fullname"),
+                'par.payto as parent_payto'
+            )
+            ->where('e.parent_id', '>', 0)
+            ->where('e.is_posted', 'yes')
+            ->where('e.tdate', '>=', $awal . ' 00:00:00')
+            ->where('e.tdate', '<=', $akhir . ' 23:59:59');
 
-// ... lanjut ke query DB ...
+        $component_name = 'Semua Komponen';
+        if ((int) $payitem_id > 0) {
+            $query->where('e.payitem_id', (int) $payitem_id);
+            $pi = DB::table('sis_payitem')->where('id', (int) $payitem_id)->first();
+            if ($pi) {
+                $component_name = $pi->title;
+            }
+        }
 
-    // Filter Komponen & Ambil Nama Komponen
-    $component_name = "Semua Komponen";
-    if ($payitem_id > 0) {
-        $query->where('e.payitem_id', $payitem_id);
-        $pi = DB::table('sis_payitem')->where('id', $payitem_id)->first();
-        if($pi) $component_name = $pi->title;
-    }
+        $results    = $query->orderBy('e.tdate', 'asc')->orderBy('e.id', 'asc')->get();
+        $page_title = 'Laporan Per Komponen';
 
-    $results = $query->orderBy('e.tdate', 'asc')->get();
-    $page_title = "Laporan Per Komponen";
-
-    return view('fincom.transexpense.p_list_expense', compact('results', 'awal', 'akhir', 'page_title', 'component_name'));
+        return view('fincom.transexpense.p_list_expense', compact('results', 'awal', 'akhir', 'page_title', 'component_name'));
     }
 }
