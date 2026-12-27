@@ -17,15 +17,25 @@
     </div>
 </div>
 
-<div class="row">
+@if(session('success'))
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        {{ session('success') }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+@endif
+
+<div class="row" id="batchApp"
+    data-url="{{ route('fincom.batch.process_chunk', $period_id) }}"
+    data-token="{{ csrf_token() }}"
+    data-total="{{ $total_siswa }}"
+    data-sudah="{{ $sudah_proses }}">
     <div class="col-md-4">
-        {{-- PANEL KONTROL --}}
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-primary text-white">
                 <h5 class="card-title mb-0"><i class="bi bi-sliders"></i> Panel Kontrol</h5>
             </div>
             <div class="card-body text-center">
-                <p>Klik tombol di bawah untuk memulai *generate* tagihan SPP secara massal.</p>
+                <p>Klik tombol di bawah untuk memulai <em>generate</em> tagihan SPP beserta jurnal secara massal.</p>
                 <hr>
                 <button id="btnRun" class="btn btn-success btn-lg w-100 mb-2 fw-bold">
                     <i class="bi bi-play-fill"></i> MULAI PROSES
@@ -33,149 +43,161 @@
                 <button id="btnStop" class="btn btn-danger btn-lg w-100 fw-bold" disabled>
                     <i class="bi bi-stop-fill"></i> HENTIKAN (STOP)
                 </button>
+                <hr>
+<form action="{{ route('fincom.batch.reset_tuition_log', $period_id) }}" method="POST"
+      onsubmit="return confirm('Reset log proses agar komponen baru bisa dicek & di-generate ulang? Tagihan lama TIDAK akan terhapus atau dobel.');">
+    @csrf
+    <button type="submit" class="btn btn-outline-warning btn-sm w-100">
+        <i class="bi bi-arrow-repeat"></i> Cek / Generate Susulan
+    </button>
+</form>
             </div>
-            <div class="card-footer bg-light text-center">
+            <div class="card-footer bg-body-tertiary text-center">
                 <span id="statusBadge" class="badge bg-secondary p-2 fs-6">Status: MENUNGGU</span>
             </div>
         </div>
     </div>
 
-    
     <div class="col-md-8">
-        {{-- TERMINAL LOG --}}
         <div class="card shadow-sm">
-            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
-    <h5 class="card-title mb-0"><i class="bi bi-terminal"></i> Log Aktivitas</h5>
-    <div>
-        <span class="badge bg-secondary me-1">Total: <span id="count_total">{{ $total_siswa }}</span></span>
-        
-        <span class="badge bg-success me-1">Sudah: <span id="count_sudah">{{ $sudah_proses }}</span></span>
-        
-        <span class="badge bg-warning text-dark me-1">Belum: <span id="count_belum">{{ $belum_proses }}</span></span>
-        
-        <span class="badge bg-primary">Sesi Ini: <span id="count_sesi">0</span></span>
-    </div>
-</div>
-            <div class="card-body bg-black text-success" style="height: 350px; overflow-y: auto; font-family: monospace; font-size: 13px;" id="consoleLog">
-                > Sistem siap.<br>
-                > Menunggu perintah proses...<br>
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <h5 class="card-title mb-0"><i class="bi bi-terminal"></i> Log Aktivitas</h5>
+                <div>
+                    <span class="badge bg-secondary me-1">Total: <span id="count_total">{{ $total_siswa }}</span></span>
+                    <span class="badge bg-success me-1">Sudah: <span id="count_sudah">{{ $sudah_proses }}</span></span>
+                    <span class="badge bg-warning text-dark me-1">Belum: <span id="count_belum">{{ $belum_proses }}</span></span>
+                    <span class="badge bg-primary">Sesi Ini: <span id="count_sesi">0</span></span>
+                </div>
+            </div>
+            <div class="card-body bg-black text-success" style="height: 360px; overflow-y: auto; font-family: monospace; font-size: 13px;" id="consoleLog">
+                &gt; Sistem siap.<br>
+                &gt; Menunggu perintah proses...<br>
             </div>
         </div>
     </div>
 </div>
-
-{{-- TUTUP DULU SECTION CONTENT-NYA --}}
 @endsection
 
-{{-- BUAT SECTION BARU UNTUK SCRIPT --}}
 @push('scripts')
-{{-- Panggil jQuery KHUSUS untuk halaman ini saja agar tidak ganggu halaman lain --}}
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script>
 $(document).ready(function() {
-    let is_finish = false;
+    const $app = $('#batchApp');
+    const processUrl = $app.data('url');
+    const csrfToken = $app.data('token');
+    const countTotal = parseInt($app.data('total'), 10) || 0;
+    let countSudah = parseInt($app.data('sudah'), 10) || 0;
+    let countSesi = 0;
+    let isFinish = false;
     let xhrRequest = null;
-    const period_id = "{{ $period_id }}";
-    
-    // Ambil angka dari tampilan awal Blade
-    let countTotal  = parseInt("{{ $total_siswa }}");
-    let countSudah  = parseInt("{{ $sudah_proses }}");
-    let countSesi   = 0;
 
-    function addLog(message, isError = false) {
-        const color = isError ? "text-danger" : "text-success";
-        $('#consoleLog').append(`<span class="${color}">${message}</span><br>`);
-        $('#consoleLog').scrollTop($('#consoleLog')[0].scrollHeight);
+    function addLog(message, type = 'success') {
+        const cls = type === 'error' ? 'text-danger' : (type === 'warning' ? 'text-warning' : 'text-success');
+        const safeText = $('<div>').text(message).html();
+        const $log = $('#consoleLog');
+        $log.append('<span class="' + cls + '">' + safeText + '</span><br>');
+        $log.scrollTop($log[0].scrollHeight);
+    }
+
+    function stopProcess(label = 'Status: DIHENTIKAN') {
+        isFinish = true;
+        if (xhrRequest) {
+            xhrRequest.abort();
+            xhrRequest = null;
+        }
+        $('#btnRun').prop('disabled', false).removeClass('btn-secondary').addClass('btn-success');
+        $('#btnStop').prop('disabled', true);
+        if ($('#statusBadge').text() !== 'Status: SELESAI') {
+            $('#statusBadge').removeClass('bg-warning text-dark bg-secondary bg-success').addClass('bg-danger text-white').text(label);
+        }
     }
 
     function runProcessChunk() {
-        if (is_finish) return;
+        if (isFinish) return;
 
         xhrRequest = $.ajax({
-            url: "{{ url('fincom/batch/process-chunk') }}/" + period_id,
-            type: "POST",
-            data: { _token: "{{ csrf_token() }}" },
-            dataType: "json",
+            url: processUrl,
+            type: 'POST',
+            data: { _token: csrfToken },
+            dataType: 'json',
             success: function(res) {
+                if (res.status === 'error') {
+                    addLog('> ERROR: ' + (res.message || 'Terjadi kesalahan pada server.'), 'error');
+                    stopProcess('Status: ERROR');
+                    return;
+                }
+
                 if (res.status === 'finished') {
-                    is_finish = true;
+                    isFinish = true;
+                    $('#count_belum').text(0);
                     $('#btnRun').prop('disabled', false).removeClass('btn-secondary').addClass('btn-success');
                     $('#btnStop').prop('disabled', true);
-                    $('#statusBadge').removeClass('bg-warning text-dark').addClass('bg-success text-white').text("Status: SELESAI");
-                    
-                    addLog("======================================");
-                    addLog("> SELURUH DATA TELAH SELESAI DIPROSES DENGAN CEPAT!", false);
+                    $('#statusBadge').removeClass('bg-warning text-dark bg-danger bg-secondary').addClass('bg-success text-white').text('Status: SELESAI');
+                    addLog('======================================');
+                    addLog('> SELURUH DATA SPP TELAH SELESAI DIPROSES!');
                     return;
                 }
 
                 if (res.status === 'processing') {
-                    countSesi  += res.processed_count;
-                    countSudah += res.processed_count;
-                    let sisaBelum = countTotal - countSudah;
+                    const processed = parseInt(res.processed_count, 10) || 0;
+                    const failed = parseInt(res.failed_count, 10) || 0;
+
+                    if (Array.isArray(res.errors) && res.errors.length > 0) {
+                        res.errors.forEach(function(err) {
+                            addLog('> GAGAL: ' + err, 'error');
+                        });
+                    }
+
+                    if (processed <= 0) {
+                        addLog('> PERINGATAN: 0 data berhasil pada sesi ini. Proses dihentikan agar tidak loop.', 'warning');
+                        stopProcess('Status: PERLU CEK');
+                        return;
+                    }
+
+                    countSesi += processed;
+                    countSudah += processed;
+                    const sisa = Math.max(0, countTotal - countSudah);
 
                     $('#count_sesi').text(countSesi);
                     $('#count_sudah').text(countSudah);
-                    $('#count_belum').text(sisaBelum < 0 ? 0 : sisaBelum);
+                    $('#count_belum').text(sisa);
 
-                    addLog(`> Memproses data... [ ${res.processed_count} siswa ditambahkan ke database ]`);
+                    addLog('> Memproses... [ ' + processed + ' sukses' + (failed > 0 ? ', ' + failed + ' gagal' : '') + ' ]');
 
-                    // Lanjut tembak lagi (Otomatis Looping ke 50 siswa berikutnya)
-                    if(!is_finish) {
+                    if (!isFinish) {
                         runProcessChunk();
                     }
                 }
             },
-            error: function(xhr, status, error) {
-                // Jika error karena admin menekan tombol STOP, abaikan
+            error: function(xhr, status) {
                 if (status === 'abort') {
-                    addLog(`> Menghentikan komunikasi dengan server...`, true);
+                    addLog('> Koneksi dihentikan pengguna.', 'warning');
                     return;
                 }
-                
-                // Tangkap pesan Error murni dari Laravel
-                let errorMsg = "Koneksi terputus/Internal Server Error.";
+                let msg = 'Koneksi terputus / Internal Server Error.';
                 if (xhr.responseJSON && xhr.responseJSON.message) {
-                    errorMsg = xhr.responseJSON.message;
+                    msg = xhr.responseJSON.message;
                 } else if (xhr.status) {
-                    errorMsg = "HTTP Error " + xhr.status + ": " + xhr.statusText;
+                    msg = 'HTTP ' + xhr.status + ': ' + xhr.statusText;
                 }
-                
-                addLog(`> ERROR KODE: ${errorMsg}`, true);
-                console.log(xhr.responseText); // Tampil detail di inspect element
-                stopProcess();
+                addLog('> ERROR: ' + msg, 'error');
+                stopProcess('Status: ERROR');
             }
         });
     }
 
-    function stopProcess() {
-        is_finish = true;
-        if (xhrRequest) {
-            xhrRequest.abort(); // Putuskan koneksi yang sedang berjalan
-        }
-        $('#btnRun').prop('disabled', false).removeClass('btn-secondary').addClass('btn-success');
-        $('#btnStop').prop('disabled', true);
-        if($('#statusBadge').text() !== "Status: SELESAI") {
-            $('#statusBadge').removeClass('bg-warning text-dark').addClass('bg-danger text-white').text("Status: DIHENTIKAN");
-        }
-    }
-
-    // Tombol Mulai
-    $('#btnRun').click(function() {
-        is_finish = false;
+    $('#btnRun').on('click', function() {
+        isFinish = false;
         $('#btnRun').prop('disabled', true).removeClass('btn-success').addClass('btn-secondary');
         $('#btnStop').prop('disabled', false);
-        $('#statusBadge').removeClass('bg-secondary bg-danger bg-success').addClass('bg-warning text-dark').text("Status: MEMPROSES MASSAL...");
-        
-        addLog("======================================");
-        addLog("> Memulai proses massal (Kecepatan: 50 siswa / sesi)...");
-        
+        $('#statusBadge').removeClass('bg-secondary bg-danger bg-success').addClass('bg-warning text-dark').text('Status: MEMPROSES...');
+        addLog('======================================');
+        addLog('> Memulai proses massal SPP (50 siswa / sesi)...');
         runProcessChunk();
     });
 
-    // Tombol Stop
-    $('#btnStop').click(function() {
+    $('#btnStop').on('click', function() {
         stopProcess();
-        addLog("> PROSES DIHENTIKAN OLEH PENGGUNA.", true);
+        addLog('> PROSES DIHENTIKAN OLEH PENGGUNA.', 'warning');
     });
 });
 </script>

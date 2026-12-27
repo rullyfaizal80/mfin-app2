@@ -266,10 +266,21 @@ Route::middleware(['custom.auth'])->group(function () {
 
     Route::prefix('fincom/batch')->name('fincom.batch.')->group(function () {
         Route::get('/lproc/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'lproc'])->name('lproc');
+
+        // SPP Murid (rute lama tetap dipertahankan)
         Route::get('/proc-tuition/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'procTuition'])->name('proc_tuition');
-    
-        // Rute get-student dan process-tuition yang lama dihapus, diganti dengan 1 rute ini:
         Route::post('/process-chunk/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'processChunk'])->name('process_chunk');
+
+        // Gaji Guru - Draft (baru)
+        Route::get('/proc-salary-draft/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'procSalaryDraft'])->name('proc_salary_draft');
+        Route::post('/process-salary-draft-chunk/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'processSalaryDraftChunk'])->name('process_salary_draft_chunk');
+        Route::post('/reset-salary-draft/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'resetSalaryDraft'])->name('reset_salary_draft');
+
+        // Gaji Guru - Finalisasi (baru)
+        Route::get('/proc-salary-final/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'procSalaryFinal'])->name('proc_salary_final');
+        Route::post('/process-salary-final-chunk/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'processSalaryFinalChunk'])->name('process_salary_final_chunk');
+        
+        Route::post('/reset-tuition-log/{period_id}', [App\Http\Controllers\Fincom\BatchController::class, 'resetTuitionLog'])->name('reset_tuition_log');
     });
     
         // Group Route Fincom Payitem

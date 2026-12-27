@@ -6,7 +6,7 @@
 <div class="d-flex justify-content-between flex-wrap flex-md-nowrap align-items-center pt-3 pb-2 mb-3 border-bottom">
     <h1 class="h3">{{ $page_title }}</h1>
     <div class="btn-toolbar mb-2 mb-md-0">
-        <button type="button" class="btn btn-sm btn-primary" onclick="addPeriod()">
+        <button type="button" class="btn btn-sm btn-primary" id="btnAddPeriod">
             <i class="bi bi-plus-circle"></i> Tambah Periode Baru
         </button>
     </div>
@@ -19,9 +19,21 @@
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 @endif
+
 @if(session('error'))
     <div class="alert alert-danger alert-dismissible fade show" role="alert">
         {{ session('error') }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+@endif
+
+@if($errors->any())
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        <ul class="mb-0">
+            @foreach($errors->all() as $error)
+                <li>{{ $error }}</li>
+            @endforeach
+        </ul>
         <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
     </div>
 @endif
@@ -31,8 +43,8 @@
     <div class="card-body">
         <form action="{{ route('fincom.period.index') }}" method="GET" class="row g-3 align-items-end">
             <div class="col-md-3">
-                <label class="form-label fw-bold">Filter Tahun</label>
-                <input type="number" name="fyear" class="form-control text-center" value="{{ $year }}" maxlength="4">
+                <label class="form-label fw-bold" for="fyear">Filter Tahun</label>
+                <input type="number" name="fyear" id="fyear" class="form-control text-center" value="{{ $year }}" min="2000" max="2100">
             </div>
             <div class="col-md-2">
                 <button type="submit" class="btn btn-secondary w-100">
@@ -72,20 +84,24 @@
                     </td>
                     <td>{{ $row->note }}</td>
                     <td class="text-center">
-    <div class="btn-group" role="group">
-        {{-- Daftar Proses --}}
-        <a href="{{ url('fincom/batch/lproc/'.$row->id) }}" class="btn btn-sm btn-outline-primary" title="Daftar Proses">
-            <i class="bi bi-card-checklist"></i> Proses
-        </a>
-        
-        {{-- Tombol Edit (Kirim data ke Modal) --}}
-        <button type="button" class="btn btn-sm btn-outline-warning" 
-            onclick="editPeriod({{ $row->id }}, '{{ $row->period_start }}', '{{ $row->period_end }}', '{{ $row->ttype }}', '{{ addslashes($row->note) }}')">
-            <i class="bi bi-pencil"></i> Edit
-        </button>
-    </div>
-</td>
-                    
+                        <div class="btn-group" role="group">
+                            {{-- Daftar Proses --}}
+                            <a href="{{ url('fincom/batch/lproc/' . $row->id) }}" class="btn btn-sm btn-outline-primary" title="Daftar Proses">
+                                <i class="bi bi-card-checklist"></i> Proses
+                            </a>
+
+                            {{-- Tombol Edit (Data dikirim lewat atribut data-*) --}}
+                            <button type="button"
+                                class="btn btn-sm btn-outline-warning btn-edit-period"
+                                data-id="{{ $row->id }}"
+                                data-start="{{ $row->period_start }}"
+                                data-end="{{ $row->period_end }}"
+                                data-type="{{ $row->ttype }}"
+                                data-note="{{ $row->note }}">
+                                <i class="bi bi-pencil"></i> Edit
+                            </button>
+                        </div>
+                    </td>
                 </tr>
                 @endforeach
             </tbody>
@@ -94,45 +110,54 @@
 </div>
 
 {{-- MODAL CREATE & EDIT PERIODE --}}
-<div class="modal fade" id="periodModal" tabindex="-1" aria-labelledby="periodModalLabel" aria-hidden="true">
+<div class="modal fade"
+    id="periodModal"
+    tabindex="-1"
+    aria-labelledby="periodModalLabel"
+    aria-hidden="true"
+    data-store-url="{{ route('fincom.period.store') }}"
+    data-update-url="{{ route('fincom.period.update', '__ID__') }}"
+    data-delete-url="{{ route('fincom.period.destroy', '__ID__') }}"
+    data-default-start="{{ date('Y-m-01') }}"
+    data-default-end="{{ date('Y-m-t') }}">
     <div class="modal-dialog">
         <div class="modal-content">
             <form id="periodForm" method="POST" action="">
                 @csrf
                 <input type="hidden" name="_method" id="formMethod" value="POST">
-                
-                <div class="modal-header text-white" id="modalHeader" style="background-color: #0d6efd;">
+
+                <div class="modal-header bg-primary text-white" id="modalHeader">
                     <h5 class="modal-title" id="periodModalLabel">Tambah Periode Baru</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close btn-close-white" id="btnCloseModal" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                
+
                 <div class="modal-body">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">Tanggal Mulai</label>
+                            <label class="form-label fw-bold" for="period_start">Tanggal Mulai</label>
                             <input type="date" name="period_start" id="period_start" class="form-control" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label fw-bold">Tanggal Sampai</label>
+                            <label class="form-label fw-bold" for="period_end">Tanggal Sampai</label>
                             <input type="date" name="period_end" id="period_end" class="form-control" required>
                         </div>
                         <div class="col-12">
-                            <label class="form-label fw-bold">Tipe / Untuk</label>
+                            <label class="form-label fw-bold" for="ttype">Tipe / Untuk</label>
                             <select name="ttype" id="ttype" class="form-select" required>
                                 <option value="student">Siswa</option>
                                 <option value="teacher">Guru</option>
                             </select>
                         </div>
                         <div class="col-12">
-                            <label class="form-label fw-bold">Keterangan (Opsional)</label>
+                            <label class="form-label fw-bold" for="note">Keterangan (Opsional)</label>
                             <textarea name="note" id="note" class="form-control" rows="3"></textarea>
                         </div>
                     </div>
-                </div>               
-                
+                </div>
+
                 <div class="modal-footer d-flex justify-content-between">
                     <div>
-                        <button type="button" class="btn btn-danger d-none" id="btnDelete" onclick="confirmDelete()">Hapus Periode</button>
+                        <button type="button" class="btn btn-danger d-none" id="btnDelete">Hapus Periode</button>
                     </div>
                     <div>
                         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
@@ -151,70 +176,74 @@
 </form>
 
 @push('scripts')
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    $(document).ready(function() {
+        const $modal = $('#periodModal');
+        const storeUrl = $modal.data('store-url');
+        const updateUrlTemplate = $modal.data('update-url');
+        const deleteUrlTemplate = $modal.data('delete-url');
+        const defaultStart = $modal.data('default-start');
+        const defaultEnd = $modal.data('default-end');
 
-    <script>
-        // Inisialisasi DataTables bawaan template Anda
-        $(document).ready(function() {
-            $('.datatable').DataTable({
-                "language": {
-                    "search": "Cari Keterangan:",
-                    "emptyTable": "Tidak ada data periode di tahun ini"
-                }
-            });
+        $('.datatable').DataTable({
+            language: {
+                search: 'Cari Keterangan:',
+                emptyTable: 'Tidak ada data periode di tahun ini'
+            }
         });
 
-        // Fungsi untuk membuka Modal Tambah
-        function addPeriod() {
-            $('#periodForm').attr('action', "{{ route('fincom.period.store') }}");
+        // Buka Modal Tambah
+        $('#btnAddPeriod').on('click', function() {
+            $('#periodForm').attr('action', storeUrl);
             $('#formMethod').val('POST');
             $('#periodModalLabel').text('Tambah Periode Baru');
-            $('#modalHeader').css('background-color', '#0d6efd'); // Warna Biru
+            $('#modalHeader').removeClass('bg-warning text-dark').addClass('bg-primary text-white');
+            $('#btnCloseModal').addClass('btn-close-white');
             $('#btnSubmit').text('Simpan Periode');
-            
-            // Sembunyikan tombol hapus saat tambah data
             $('#btnDelete').addClass('d-none');
-            
-            // Kosongkan form
-            $('#period_start').val("{{ date('Y-m-01') }}");
-            $('#period_end').val("{{ date('Y-m-t') }}");
+
+            $('#period_start').val(defaultStart);
+            $('#period_end').val(defaultEnd);
             $('#ttype').val('student');
             $('#note').val('');
-            
-            $('#periodModal').modal('show');
-        }
 
-        // Fungsi untuk membuka Modal Edit
-        function editPeriod(id, start, end, type, note) {
-            let updateUrl = "{{ route('fincom.period.update', ':id') }}".replace(':id', id);
-            let deleteUrl = "{{ route('fincom.period.destroy', ':id') }}".replace(':id', id);
-            
-            $('#periodForm').attr('action', updateUrl);
-            $('#formMethod').val('PUT'); 
+            $modal.modal('show');
+        });
+
+        // Buka Modal Edit (delegated agar tetap jalan saat paginasi DataTables)
+        $(document).on('click', '.btn-edit-period', function() {
+            const $btn = $(this);
+            const id = String($btn.data('id'));
+            const start = $btn.data('start') || '';
+            const end = $btn.data('end') || '';
+            const type = $btn.data('type') || 'student';
+            const note = $btn.data('note') || '';
+
+            $('#periodForm').attr('action', updateUrlTemplate.replace('__ID__', id));
+            $('#formMethod').val('PUT');
             $('#periodModalLabel').text('Edit Periode');
-            $('#modalHeader').css('background-color', '#ffc107'); // Warna Kuning
+            $('#modalHeader').removeClass('bg-primary text-white').addClass('bg-warning text-dark');
+            $('#btnCloseModal').removeClass('btn-close-white');
             $('#btnSubmit').text('Update Periode');
-            
-            // Tampilkan tombol hapus dan set URL delete-nya
+
             $('#btnDelete').removeClass('d-none');
-            $('#deleteForm').attr('action', deleteUrl);
-            
-            // Isi form dengan data lama
+            $('#deleteForm').attr('action', deleteUrlTemplate.replace('__ID__', id));
+
             $('#period_start').val(start);
             $('#period_end').val(end);
             $('#ttype').val(type);
             $('#note').val(note);
-            
-            $('#periodModal').modal('show');
-        }
 
-        // Fungsi eksekusi hapus data
-        function confirmDelete() {
+            $modal.modal('show');
+        });
+
+        // Eksekusi Hapus Data
+        $('#btnDelete').on('click', function() {
             if (confirm('Yakin ingin menghapus periode ini? Tindakan ini tidak dapat dibatalkan.')) {
                 $('#deleteForm').submit();
             }
-        }
-    </script>
+        });
+    });
+</script>
 @endpush
 @endsection
